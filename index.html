@@ -1,0 +1,155 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Sightline">
+<meta name="theme-color" content="#000000">
+<meta name="description" content="A camera that finds the photo hiding in every scene.">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icons/icon-180.png">
+<link rel="icon" type="image/png" href="icons/icon-192.png">
+<title>Sightline</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<section id="start" class="screen on">
+  <div class="startInner">
+    <svg class="hero" viewBox="0 0 240 300" aria-hidden="true">
+      <defs>
+        <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stop-color="#7fb4e6"/><stop offset=".55" stop-color="#d9e6ee"/><stop offset=".56" stop-color="#5d86a3"/><stop offset="1" stop-color="#2c4a5e"/>
+        </linearGradient>
+      </defs>
+      <rect width="240" height="300" rx="18" fill="url(#sky)"/>
+      <path d="M150 165 C170 120 200 118 240 130 L240 300 L150 300 Z" fill="#7a4a33"/>
+      <path d="M0 0 H240 V40 C200 70 150 30 120 60 C90 30 40 80 0 50 Z" fill="#14231a"/>
+      <path d="M0 50 C30 90 20 160 40 300 H0 Z" fill="#1b2e21"/>
+      <path d="M240 40 C215 80 230 140 205 170 C220 220 230 260 240 300 Z" fill="#1b2e21"/>
+      <path d="M0 230 C50 210 90 250 130 240 C170 232 200 260 240 250 V300 H0 Z" fill="#203826"/>
+      <rect x="96" y="108" width="84" height="112" rx="9" fill="none" stroke="#ffd60a" stroke-width="5"/>
+      <circle cx="180" cy="220" r="7" fill="#ffd60a"/>
+    </svg>
+    <h1>Sightline</h1>
+    <p class="lead">Point your camera at a scene. Sightline finds the photo hiding inside it and guides you to it.</p>
+    <button id="startBtn" class="btn primary">Open camera</button>
+    <button id="startImport" class="btn ghost">Choose a photo instead</button>
+    <p id="startMsg" class="msg" hidden></p>
+    <p id="installTip" class="tip" hidden>To give Sightline its own icon: tap <b>Share</b> <svg class="ico" viewBox="0 0 24 24"><path d="M12 3v12M7 8l5-5 5 5M5 12v8h14v-8" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg> in Safari, then <b>Add to Home Screen</b>.</p>
+  </div>
+</section>
+
+<section id="cam" class="screen">
+  <header class="bar top">
+    <button id="ratioBtn" class="chip" aria-label="Photo shape"><svg class="ico" viewBox="0 0 24 24"><rect x="7" y="4" width="10" height="16" rx="2" fill="none" stroke="currentColor" stroke-width="2"/></svg><span id="ratioLbl">3:4</span></button>
+    <span class="grow"></span>
+    <button id="poseBtn" class="icon" aria-label="Poses"><svg viewBox="0 0 24 24"><circle cx="12" cy="5" r="2.6" fill="currentColor"/><path d="M12 9v6M12 10l-5 3M12 10l5-2.5M12 15l-3.5 6M12 15l3.5 6" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" fill="none"/></svg></button>
+    <button id="gridBtn" class="icon" aria-label="Grid lines" aria-pressed="true"><svg viewBox="0 0 24 24"><path d="M9 3v18M15 3v18M3 9h18M3 15h18" fill="none" stroke="currentColor" stroke-width="1.8"/></svg></button>
+    <button id="timerBtn" class="icon" aria-label="Timer"><svg viewBox="0 0 24 24"><circle cx="12" cy="13" r="8" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 9v4l2.5 2.5M9 2h6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg><span id="timerLbl"></span></button>
+  </header>
+  <div id="vfWrap">
+    <div id="vf">
+      <video id="video" playsinline muted autoplay></video>
+      <div id="gridLines"></div>
+      <div id="poseLayer" hidden></div>
+      <div id="scanFx"></div>
+      <div id="box" hidden><i id="handle"></i></div>
+      <div id="cross"></div>
+      <div id="count"></div>
+      <div id="flash"></div>
+      <div id="zoomBar"></div>
+    </div>
+  </div>
+  <div class="hintRow">
+    <p id="hint">Tap <span class="spark">✦</span> to find a shot in this scene</p>
+    <button id="nextIdea" class="chip small" hidden>Next idea</button>
+  </div>
+  <div id="poseBar" hidden>
+    <button id="poseOpen" class="icon" aria-label="Choose another pose"><svg viewBox="0 0 24 24"><circle cx="12" cy="5" r="2.6" fill="currentColor"/><path d="M12 9v6M12 10l-5 3M12 10l5-2.5M12 15l-3.5 6M12 15l3.5 6" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" fill="none"/></svg></button>
+    <svg class="eye" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12s3.5-6 9-6 9 6 9 6-3.5 6-9 6-9-6-9-6z" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M4 4l16 16" stroke="currentColor" stroke-width="1.8"/></svg>
+    <input type="range" id="poseOpacity" min="10" max="100" value="60" aria-label="Pose visibility">
+    <svg class="eye" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12s3.5-6 9-6 9 6 9 6-3.5 6-9 6-9-6-9-6z" fill="none" stroke="currentColor" stroke-width="1.8"/><circle cx="12" cy="12" r="2.8" fill="currentColor"/></svg>
+    <button id="poseFlip" class="icon" aria-label="Mirror pose"><svg viewBox="0 0 24 24"><path d="M12 3v18M9 7L4 17h5zM15 7l5 10h-5z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg></button>
+    <button id="poseClear" class="icon" aria-label="Remove pose"><svg viewBox="0 0 24 24"><path d="M7 7l10 10M17 7L7 17" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg></button>
+  </div>
+  <footer class="bar bottom">
+    <button id="galleryBtn" class="thumb" aria-label="Your shots"></button>
+    <button id="shutter" aria-label="Take photo"><span></span></button>
+    <button id="scanBtn" class="round" aria-label="Find a shot">
+      <svg class="sparkIco" viewBox="0 0 24 24"><path d="M10 3l1.6 4.6L16 9.2l-4.4 1.6L10 15.5 8.4 10.8 4 9.2l4.4-1.6zM18 13l.9 2.4 2.4.9-2.4.9L18 19.6l-.9-2.4-2.4-.9 2.4-.9zM17 2l.6 1.6 1.6.6-1.6.6L17 6.4l-.6-1.6-1.6-.6 1.6-.6z" fill="currentColor"/></svg>
+      <svg class="xIco" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></svg>
+    </button>
+  </footer>
+</section>
+
+<section id="editor" class="screen">
+  <div id="edStage"><canvas id="edCanvas"></canvas><span id="edBadge" hidden>Original</span></div>
+  <nav id="edTabs" class="tabs">
+    <button data-tab="looks" class="on">Looks</button>
+    <button data-tab="adjust">Adjust</button>
+    <button data-tab="effects">Effects</button>
+    <button data-tab="frames">Frames</button>
+    <button data-tab="crop">Crop</button>
+  </nav>
+  <div id="edPanel"></div>
+  <div id="edSlider" class="sliderRow" hidden>
+    <span id="edSlName"></span>
+    <input type="range" id="edRange" min="-100" max="100" step="1" value="0">
+    <button id="edVal" aria-label="Reset">0</button>
+  </div>
+  <footer class="bar edFoot">
+    <button id="edDelete" class="pill dark">Delete</button>
+    <span class="grow"></span>
+    <button id="edUndo" class="icon" aria-label="Undo" disabled><svg viewBox="0 0 24 24"><path d="M9 14L4 9l5-5M4 9h10a6 6 0 010 12h-3" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+    <button id="edRedo" class="icon" aria-label="Redo" disabled><svg viewBox="0 0 24 24"><path d="M15 14l5-5-5-5M20 9H10a6 6 0 000 12h3" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+    <span class="grow"></span>
+    <button id="edSave" class="pill yellow"><svg class="ico" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg>Save</button>
+  </footer>
+</section>
+
+<section id="gallery" class="screen">
+  <header class="bar top">
+    <button id="galBack" class="icon" aria-label="Back"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+    <h2>Your shots</h2>
+    <span class="grow"></span>
+    <button id="galImport" class="chip">Import photo</button>
+  </header>
+  <div id="galGrid"></div>
+  <p id="galEmpty" hidden>Photos you save in Sightline show up here.<br>You can also import a photo you already took and let Sightline find better shots inside it.</p>
+</section>
+
+<section id="poses" class="screen">
+  <header class="bar top">
+    <button id="posesBack" class="icon" aria-label="Back"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+    <h2>Poses</h2>
+    <span class="grow"></span>
+    <span id="poseCount" class="muted"></span>
+  </header>
+  <div id="poseCats" class="catRow"></div>
+  <div id="poseGrid"></div>
+  <p id="poseEmpty" hidden>Tap the ♥ on any pose to keep it here.</p>
+</section>
+
+<div id="viewer" hidden>
+  <img id="viewImg" alt="Saved photo">
+  <div class="viewBar">
+    <button id="viewClose" class="pill dark">Close</button>
+    <button id="viewDelete" class="pill dark">Delete</button>
+    <button id="viewEdit" class="pill dark">Edit</button>
+    <button id="viewShare" class="pill yellow">Save to Photos</button>
+  </div>
+</div>
+
+<div id="sheet" hidden><div class="sheetCard" id="sheetCard"></div></div>
+<div id="busy" hidden><span class="spinner"></span><span id="busyMsg">Developing…</span></div>
+<div id="toast" hidden></div>
+<input type="file" id="fileIn" accept="image/*" hidden>
+
+<script src="poses.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

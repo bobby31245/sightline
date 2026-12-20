@@ -1,0 +1,237 @@
+'use strict';
+/* Pose library: shaded 3D-style mannequins built from joint angles.
+   Box is 100 × 133 (3:4). Angles are degrees on screen: 0 = down, 90 = right, -90 = left, 180 = up.
+   Limbs: [upper, lower, upperLen = 1, lowerLen = 1, behindBody = 0, handOrFootAngle].
+   Lengths < 1 point toward the camera. la/ll = limbs on the left of the picture, ra/rl = on the right.
+   g: 'm' or 'f' body shape. t: torso angle (180 upright). h: head tilt. hip/sh: hip and shoulder line tilt. */
+(() => {
+const BODY = {
+  m: { s: 1, torso: 30, shW: 9.6, chest: 8.2, waist: 6.7, hipW: 7.4, hipJ: 4.4, neckR: 2.9, head: [5.5, 7.1],
+       upper: 17, fore: 15, thigh: 24, shin: 23,
+       ua: [3.5, 3.15, 2.4], fa: [2.5, 2.6, 1.65], th: [5.5, 4.8, 3.35], sn: [3.2, 3.6, 1.8], hand: 2.1, foot: 2.3 },
+  f: { s: .94, torso: 29, shW: 8.3, chest: 7.3, waist: 5.5, hipW: 8.4, hipJ: 4.9, neckR: 2.3, head: [5.3, 6.9],
+       upper: 16.5, fore: 14.5, thigh: 24.5, shin: 23.5,
+       ua: [2.9, 2.5, 2.0], fa: [2.05, 2.1, 1.35], th: [5.6, 4.6, 3.05], sn: [2.9, 3.25, 1.55], hand: 1.8, foot: 2 }
+};
+const COLORS = {
+  m: { fill: '#bccbe0', line: '#6f86a8' },
+  f: { fill: '#f0cdd8', line: '#b7849a' },
+  x: { fill: '#d3cbeb', line: '#857ab0' }
+};
+
+// ---------- geometry helpers
+const rad = a => a * Math.PI / 180;
+const dir = a => [Math.sin(rad(a)), Math.cos(rad(a))];
+const add = (p, d, l) => [p[0] + d[0] * l, p[1] + d[1] * l];
+const f1 = n => Math.round(n * 100) / 100;
+function smooth(pts) { // closed Catmull-Rom → cubic Béziers
+  const n = pts.length; let d = `M${f1(pts[0][0])} ${f1(pts[0][1])}`;
+  for (let i = 0; i < n; i++) {
+    const p0 = pts[(i - 1 + n) % n], p1 = pts[i], p2 = pts[(i + 1) % n], p3 = pts[(i + 2) % n];
+    d += `C${f1(p1[0] + (p2[0] - p0[0]) / 6)} ${f1(p1[1] + (p2[1] - p0[1]) / 6)} ${f1(p2[0] - (p3[0] - p1[0]) / 6)} ${f1(p2[1] - (p3[1] - p1[1]) / 6)} ${f1(p2[0])} ${f1(p2[1])}`;
+  }
+  return d + 'Z';
+}
+// tapered limb outline: radii at start, bulge (at tm) and end, with round caps
+function limbPath(a, b, r0, rm, r1, tm = 0.4) {
+  const dx = b[0] - a[0], dy = b[1] - a[1], L = Math.hypot(dx, dy) || 0.01;
+  const u = [dx / L, dy / L], n = [-u[1], u[0]];
+  const ts = [0, 0.12, tm, 0.88, 1];
+  const r = t => t <= tm ? r0 + (rm - r0) * Math.sin((t / tm) * Math.PI / 2) : rm + (r1 - rm) * (1 - Math.cos(((t - tm) / (1 - tm)) * Math.PI / 2));
+  const side = sg => ts.map(t => add(add(a, u, L * t), n, sg * r(t)));
+  const left = side(1), right = side(-1).reverse();
+  const capB = [add(add(b, u, r1 * 0.7), n, r1 * 0.7), add(b, u, r1), add(add(b, u, r1 * 0.7), n, -r1 * 0.7)];
+  const capA = [add(add(a, u, -r0 * 0.7), n, -r0 * 0.7), add(a, u, -r0), add(add(a, u, -r0 * 0.7), n, r0 * 0.7)];
+  return smooth([...left, ...capB, ...right, ...capA]);
+}
+function egg(c, rx, ry, ang, jaw = 0.78) { // head: wider crown, narrower chin
+  const pts = [], ca = Math.cos(rad(-ang)), sa = Math.sin(rad(-ang));
+  for (let i = 0; i < 14; i++) {
+    const th = i / 14 * Math.PI * 2;
+    const down = Math.max(0, Math.cos(th));
+    const k = 1 - (1 - jaw) * down * down;
+    const x = Math.sin(th) * rx * k, y = Math.cos(th) * ry;
+    pts.push([c[0] + x * ca - y * sa, c[1] + x * sa + y * ca]);
+  }
+  return smooth(pts);
+}
+const rot = (v, a) => { const c = Math.cos(rad(a)), s = Math.sin(rad(a)); return [v[0] * c - v[1] * s, v[0] * s + v[1] * c]; };
+
+// ---------- one figure
+function figure(f, uid) {
+  const B = BODY[f.g || 'm'], s = (f.s ?? 1) * B.s, col = COLORS[f.c || f.g || 'm'];
+  const T = f.t ?? 180;
+  const pelvis = [f.x, f.y];
+  const up = dir(T), perp = [-up[1], up[0]];
+  const hipDir = rot(perp, f.hip || 0), shDir = rot(perp, f.sh || 0), wDir = rot(perp, ((f.hip || 0) + (f.sh || 0)) / 2);
+  const neck = add(pelvis, up, B.torso * s);
+  const waistC = add(pelvis, up, B.torso * s * 0.4);
+  const P = (base, d, k, u = 0) => add(add(base, d, k * s), up, u * s);
+  const shL = P(neck, shDir, -B.shW, -2.6), shR = P(neck, shDir, B.shW, -2.6);
+  const hipL = P(pelvis, hipDir, -B.hipJ, -2.5), hipR = P(pelvis, hipDir, B.hipJ, -2.5);
+  const torso = smooth([
+    P(neck, shDir, -B.neckR * 1.05, 0.6), P(neck, shDir, -B.shW * 0.72, -0.4), P(neck, shDir, -B.shW * 1.08, -2.6),
+    P(neck, shDir, -B.chest, -8.5), P(waistC, wDir, -B.waist, 0), P(pelvis, hipDir, -B.hipW, 1.2),
+    P(pelvis, hipDir, -B.hipW * 0.82, -3.4), P(pelvis, hipDir, 0, -5.2),
+    P(pelvis, hipDir, B.hipW * 0.82, -3.4), P(pelvis, hipDir, B.hipW, 1.2), P(waistC, wDir, B.waist, 0),
+    P(neck, shDir, B.chest, -8.5), P(neck, shDir, B.shW * 1.08, -2.6), P(neck, shDir, B.shW * 0.72, -0.4),
+    P(neck, shDir, B.neckR * 1.05, 0.6)
+  ]);
+  const headDir = dir(T + (f.h || 0));
+  const neckTop = add(neck, headDir, 3.2 * s);
+  const headC = add(neckTop, headDir, B.head[1] * s * 0.86);
+  const limb = (root, L, l1, l2) => {
+    const a = add(root, dir(L[0]), l1 * s * (L[2] ?? 1));
+    const b = add(a, dir(L[1]), l2 * s * (L[3] ?? 1));
+    return { root, a, b, L, behind: !!L[4] };
+  };
+  const arms = [limb(shL, f.la, B.upper, B.fore), limb(shR, f.ra, B.upper, B.fore)];
+  const legs = [limb(hipL, f.ll, B.thigh, B.shin), limb(hipR, f.rl, B.thigh, B.shin)];
+  const R = v => v * s;
+  const part = d => `<path d="${d}" fill="${col.fill}" stroke="${col.line}" stroke-width="${f1(0.42 * s)}" filter="url(#${uid}L)"/>`;
+  const armSVG = A => {
+    const hDir = A.L[5] ?? A.L[1];
+    const hand = limbPath(A.b, add(A.b, dir(hDir), R(5.2)), R(B.hand), R(B.hand * 1.12), R(B.hand * 0.8), 0.5);
+    return part(limbPath(A.root, A.a, R(B.ua[0]), R(B.ua[1]), R(B.ua[2]), 0.3)) +
+           part(limbPath(A.a, A.b, R(B.fa[0]), R(B.fa[1]), R(B.fa[2]), 0.3)) + part(hand);
+  };
+  const legSVG = (Lg, side) => {
+    const fd = Lg.L[5] ?? (Lg.L[1] + side * 28);
+    const toe = add(Lg.b, dir(fd), R(5.2 * ((Lg.L[3] ?? 1) < .5 ? 0.6 : 1)));
+    return part(limbPath(Lg.root, Lg.a, R(B.th[0]), R(B.th[1]), R(B.th[2]), 0.25)) +
+           part(limbPath(Lg.a, Lg.b, R(B.sn[0]), R(B.sn[1]), R(B.sn[2]), 0.3)) +
+           part(limbPath(add(Lg.b, dir(fd), R(-0.5)), toe, R(B.foot * 0.95), R(B.foot), R(B.foot * 0.85), 0.5));
+  };
+  const back = arms.filter(a => a.behind).map(armSVG).join('');
+  const front = arms.filter(a => !a.behind).map(armSVG).join('');
+  const backLegs = legs.map((l, i) => [l, i ? 1 : -1]).filter(([l]) => l.behind);
+  let frontLegs = legs.map((l, i) => [l, i ? 1 : -1]).filter(([l]) => !l.behind);
+  if (f.legFront === 'l') frontLegs = frontLegs.reverse();
+  return back + backLegs.map(([l, sd]) => legSVG(l, sd)).join('') + frontLegs.map(([l, sd]) => legSVG(l, sd)).join('') +
+    part(limbPath(add(neck, up, -2 * s), neckTop, R(B.neckR), R(B.neckR * 0.95), R(B.neckR * 0.9), 0.5)) +
+    part(torso) + part(egg(headC, R(B.head[0]), R(B.head[1]), T + (f.h || 0) - 180)) + front;
+}
+
+let uidN = 0;
+function poseSVG(pose, opts = {}) {
+  const uid = 'q' + (uidN++).toString(36);
+  const filt = `<filter id="${uid}L" x="-20%" y="-20%" width="140%" height="140%" color-interpolation-filters="sRGB">
+<feGaussianBlur in="SourceAlpha" stdDeviation="1.5" result="b"/>
+<feDiffuseLighting in="b" surfaceScale="3.2" diffuseConstant="1.05" lighting-color="#ffffff" result="d"><feDistantLight azimuth="240" elevation="48"/></feDiffuseLighting>
+<feSpecularLighting in="b" surfaceScale="3.2" specularConstant=".55" specularExponent="16" lighting-color="#ffffff" result="sp"><feDistantLight azimuth="240" elevation="42"/></feSpecularLighting>
+<feComposite in="sp" in2="SourceAlpha" operator="in" result="sp2"/>
+<feComposite in="SourceGraphic" in2="d" operator="arithmetic" k1=".95" k2=".18" k3="0" k4="0" result="lit"/>
+<feComposite in="lit" in2="sp2" operator="arithmetic" k1="0" k2="1" k3=".8" k4="0" result="all"/>
+<feComposite in="all" in2="SourceAlpha" operator="in"/>
+</filter>`;
+  const seat = pose.seat ? `<rect x="${pose.seat[0]}" y="${pose.seat[2]}" width="${pose.seat[1] - pose.seat[0]}" height="${137 - pose.seat[2]}" rx="2.5" fill="rgba(150,160,185,.18)" stroke="rgba(120,135,165,.5)" stroke-width=".7" stroke-dasharray="2.4 1.8"/>` : '';
+  const figs = pose.figs.map(f => figure(f, uid)).join('');
+  const flip = opts.flip ? ' transform="translate(100 0) scale(-1 1)"' : '';
+  return `<svg viewBox="0 0 100 133" xmlns="http://www.w3.org/2000/svg"${opts.size ? ` width="${opts.size[0]}" height="${opts.size[1]}"` : ''}><defs>${filt}</defs><g${flip}>${seat}${figs}</g></svg>`;
+}
+const urlCache = new Map();
+function poseURL(pose) {
+  if (!urlCache.has(pose.id)) urlCache.set(pose.id, 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(poseSVG(pose, { size: [600, 798] })));
+  return urlCache.get(pose.id);
+}
+
+// ---------- the library
+const M = (x, y, o = {}) => ({ g: 'm', x, y, t: 180, h: 0, la: [-12, -6], ra: [12, 6], ll: [-4, -2], rl: [4, 2], ...o });
+const W = (x, y, o = {}) => ({ g: 'f', x, y, t: 180, h: 0, la: [-10, -4], ra: [10, 4], ll: [-3, 2], rl: [3, -2], ...o });
+const sitM = (x, y, o = {}) => M(x, y, { la: [-14, 8], ra: [14, -8], ll: [-34, -4, .5], rl: [34, 4, .5], ...o });
+const sitW = (x, y, o = {}) => W(x, y, { la: [-12, 14], ra: [12, -14], ll: [-12, 2, .5], rl: [14, -4, .5], ...o });
+
+const POSES = [
+  // ===== Women
+  { id: 'w-hip', name: 'Hand on hip', tags: ['women', 'standing'], figs: [W(50, 81, { hip: 7, sh: -4, h: -6, la: [-10, -3], ra: [44, -40], ll: [-1, 1], rl: [9, -10] })] },
+  { id: 'w-hair', name: 'Hand in hair', tags: ['women', 'standing'], figs: [W(50, 81, { hip: -6, sh: 4, h: 10, ra: [146, -126], la: [-10, -4], ll: [-9, 4], rl: [2, 0] })] },
+  { id: 'w-cross', name: 'Leg cross', tags: ['women', 'standing'], figs: [W(50, 81, { hip: 5, h: -8, la: [-12, 18], ra: [10, 4], ll: [10, 14], rl: [-6, -16], legFront: 'r' })] },
+  { id: 'w-walk', name: 'Walk away glance', tags: ['women', 'standing'], figs: [W(50, 80, { h: 24, sh: 4, la: [-14, -6], ra: [18, 10], ll: [-10, -4], rl: [12, 30] })] },
+  { id: 'w-shy', name: 'Soft & shy', tags: ['women', 'standing'], figs: [W(50, 81, { h: -14, sh: 3, la: [-6, 24], ra: [6, -24], ll: [-1, 8], rl: [6, -4] })] },
+  { id: 'w-twirl', name: 'Twirl', tags: ['women', 'fun'], figs: [W(50, 80, { t: 176, h: 14, la: [-100, -150], ra: [58, 22], ll: [-3, -1], rl: [20, -42] })] },
+  { id: 'w-skirt', name: 'Holding the dress', tags: ['women', 'standing'], figs: [W(50, 81, { h: 8, hip: -4, la: [-24, -32], ra: [24, 32], ll: [-6, 0], rl: [8, 14] })] },
+  { id: 'w-wall', name: 'Wall lean', tags: ['women', 'standing'], figs: [W(48, 81, { t: 173, h: 12, sh: -4, la: [-128, -176], ra: [14, -26], ll: [-1, 0], rl: [-14, -28], legFront: 'r' })] },
+  { id: 'w-sun', name: 'Shade the sun', tags: ['women', 'standing'], figs: [W(50, 81, { h: 12, hip: 6, ra: [160, -110, 1, .95], la: [-10, -4], ll: [-2, 2], rl: [10, -4] })] },
+  { id: 'w-sit', name: 'Ledge sit', tags: ['women', 'sitting'], seat: [26, 74, 97], figs: [sitW(50, 94, { h: -8 })] },
+  { id: 'w-sidesit', name: 'Side sit', tags: ['women', 'sitting'], seat: [18, 82, 104], figs: [W(46, 101, { t: 174, h: 10, la: [-26, -18], ra: [10, -30], ll: [70, 120, .8, .8], rl: [62, 115, .8, .8] })] },
+  { id: 'w-knees', name: 'Hug knees', tags: ['women', 'sitting'], seat: [22, 78, 107], figs: [W(50, 104, { h: 10, ll: [-160, -6, .62, .9], rl: [158, 6, .62, .9], la: [-12, 66, 1, .9], ra: [12, -66, 1, .9] })] },
+  { id: 'w-chin', name: 'Chin on hand', tags: ['women', 'sitting'], seat: [26, 74, 97], figs: [sitW(50, 94, { t: 176, h: -12, ra: [6, -172, 1, .95], la: [-10, 44] })] },
+  { id: 'w-floor', name: 'Lean back', tags: ['women', 'sitting'], figs: [W(50, 104, { t: 168, h: 16, la: [-30, -20], ra: [30, 20], ll: [-14, -4, .5, .5], rl: [-162, 12, .5, .85] })] },
+  // ===== Men
+  { id: 'm-pocket', name: 'Hands in pockets', tags: ['men', 'standing'], figs: [M(50, 81, { h: -4, la: [-14, 28, 1, .85], ra: [14, -28, 1, .85], ll: [-8, -2], rl: [8, 2] })] },
+  { id: 'm-cross', name: 'Arms crossed', tags: ['men', 'standing'], figs: [M(50, 81, { h: -6, la: [-14, 92, 1, .85], ra: [14, -92, 1, .85], ll: [-8, -3], rl: [8, 3] })] },
+  { id: 'm-jacket', name: 'Jacket over shoulder', tags: ['men', 'standing'], figs: [M(50, 81, { h: 10, sh: -3, ra: [150, -150, 1, .8], la: [-14, 26, 1, .85], ll: [-2, -1], rl: [12, 4] })] },
+  { id: 'm-lean', name: 'Wall lean', tags: ['men', 'standing'], figs: [M(48, 81, { t: 172, h: 8, la: [-16, 30, 1, .85], ra: [14, -96, 1, .85], ll: [-1, 0], rl: [-12, -24], legFront: 'r' })] },
+  { id: 'm-collar', name: 'Fix the cuff', tags: ['men', 'standing'], figs: [M(50, 81, { h: -16, la: [-10, 70, 1, .9], ra: [16, -70, 1, .9], ll: [-6, -2], rl: [8, 3] })] },
+  { id: 'm-look', name: 'Look away', tags: ['men', 'standing'], figs: [M(50, 81, { h: 22, sh: 3, hip: -3, la: [-12, -6], ra: [16, -28, 1, .85], ll: [-10, -2], rl: [3, 1] })] },
+  { id: 'm-step', name: 'Step forward', tags: ['men', 'standing'], figs: [M(50, 80, { h: -4, la: [-20, -10], ra: [18, 26], ll: [-16, -6], rl: [10, 34] })] },
+  { id: 'm-power', name: 'Hands on hips', tags: ['men', 'standing'], figs: [M(50, 80, { la: [-44, 40], ra: [44, -40], ll: [-12, -6], rl: [12, 6] })] },
+  { id: 'm-sit', name: 'Laid-back sit', tags: ['men', 'sitting'], seat: [20, 80, 97], figs: [sitM(50, 94, { h: 6, la: [-30, -6], ra: [14, -40], ll: [-40, -4, .5], rl: [70, 0, .85, 1] })] },
+  { id: 'm-elbows', name: 'Elbows on knees', tags: ['men', 'sitting'], seat: [24, 76, 99], figs: [sitM(50, 97, { h: -10, la: [-8, 50, .8, .9], ra: [8, -50, .8, .9] })] },
+  { id: 'm-crouch', name: 'Crouch', tags: ['men', 'sitting'], figs: [M(50, 108, { t: 178, h: -6, ll: [-150, -12, .7, .9], rl: [150, 6, .7, .9], la: [-6, 30, 1, .9], ra: [14, -10] })] },
+  { id: 'm-stairs', name: 'Step sit', tags: ['men', 'sitting'], seat: [22, 78, 96], figs: [sitM(50, 93, { h: 8, ll: [-34, -4, .5], rl: [140, 10, .55, .95], ra: [50, -40, .9, .9], la: [-10, 30] })] },
+  // ===== Couples
+  { id: 'c-leanin', name: 'Lean in', tags: ['couples', 'sitting'], seat: [8, 92, 99], figs: [
+    sitM(34, 96, { s: .9, ra: [24, 44], la: [-14, 6] }),
+    sitW(58, 96, { s: .9, t: 200, h: -24, la: [-30, -64], ra: [12, -8] })] },
+  { id: 'c-hug', name: 'Back hug', tags: ['couples', 'standing'], figs: [
+    M(50, 79, { s: .98, h: 12, la: [-28, 72, 1, .9], ra: [28, -72, 1, .9], ll: [-10, -3, 1, 1, 1], rl: [10, 3, 1, 1, 1] }),
+    W(50, 84, { s: .9, h: -8, la: [-10, 30], ra: [10, -30], ll: [-4, 2], rl: [4, -2] })] },
+  { id: 'c-forehead', name: 'Forehead touch', tags: ['couples', 'standing'], figs: [
+    M(39, 81, { s: .97, t: 172, h: 16, ra: [30, 70], la: [-6, -2] }),
+    W(61, 83, { s: .94, t: 189, h: -16, la: [-34, -74], ra: [8, 2] })] },
+  { id: 'c-walk', name: 'Hand in hand', tags: ['couples', 'standing'], figs: [
+    M(33, 81, { s: .96, h: 10, ra: [16, 22], la: [-18, -8], ll: [-14, -4], rl: [12, 26] }),
+    W(67, 83, { s: .92, h: -14, la: [-16, -22], ra: [16, 8], ll: [-12, -28], rl: [12, 4] })] },
+  { id: 'c-twirl', name: 'Spin her', tags: ['couples', 'fun'], figs: [
+    M(34, 81, { s: .97, t: 176, ra: [150, 170], la: [-14, -6], h: 14 }),
+    W(64, 83, { s: .92, t: 186, h: -10, la: [-150, -168], ra: [70, 20], ll: [-2, 0], rl: [26, -40] })] },
+  { id: 'c-shoulder', name: 'Head on shoulder', tags: ['couples', 'standing'], figs: [
+    M(40, 81, { s: .97, ra: [20, 40], la: [-10, -4], h: 6 }),
+    W(59, 84, { s: .92, t: 194, h: -26, la: [-24, -60], ra: [10, 4], ll: [-6, 0], rl: [6, -4] })] },
+  { id: 'c-piggy', name: 'Piggyback', tags: ['couples', 'fun'], figs: [
+    W(50, 74, { s: .9, h: 12, la: [-36, 80, 1, .9], ra: [36, -80, 1, .9], ll: [-62, 10, .85, .9, 1], rl: [62, -10, .85, .9, 1] }),
+    M(50, 82, { s: .97, h: -6, la: [-50, 30, 1, .9], ra: [50, -30, 1, .9], ll: [-8, -3], rl: [8, 3] })] },
+  { id: 'c-dip', name: 'The dip', tags: ['couples', 'fun'], figs: [
+    W(58, 92, { s: .92, t: 225, h: -30, la: [-160, -150], ra: [120, 60], ll: [-10, -6], rl: [40, 10] }),
+    M(42, 81, { s: .97, t: 166, h: 28, la: [-12, -6], ra: [80, 110, 1, .9], ll: [-14, -4], rl: [14, 20] })] },
+  { id: 'c-proposal', name: 'Big question', tags: ['couples', 'fun'], figs: [
+    M(34, 104, { s: .94, t: 176, h: 14, ra: [70, 95], la: [-10, 6], ll: [-2, 0, .8, .25], rl: [55, 4, .8, 1] }),
+    W(68, 83, { s: .92, h: -12, la: [-40, -95], ra: [24, 170, 1, .9] })] },
+  { id: 'c-backtoback', name: 'Back to back', tags: ['couples', 'standing'], figs: [
+    M(40, 81, { s: .97, t: 186, h: -16, la: [-14, 92, 1, .85], ra: [14, -92, 1, .85], ll: [-9, -4], rl: [2, 1] }),
+    W(60, 83, { s: .92, t: 174, h: 16, la: [-10, 20], ra: [14, -40, 1, .85], ll: [-2, -1], rl: [9, -6] })] },
+  { id: 'c-sidebyside', name: 'Side by side', tags: ['couples', 'standing'], figs: [
+    M(36, 81, { s: .97, ra: [26, 52], la: [-14, 26, 1, .85], h: 6 }),
+    W(63, 83, { s: .92, la: [-12, -4], ra: [12, -28, 1, .85], h: -8, hip: 6, rl: [10, -8] })] },
+  { id: 'c-kiss', name: 'Cheek kiss', tags: ['couples', 'standing'], figs: [
+    M(42, 81, { s: .97, t: 176, h: 6, la: [-12, -6], ra: [24, 40] }),
+    W(58, 84, { s: .92, t: 190, h: -22, la: [-40, -110], ra: [12, 4], rl: [8, 24] })] },
+  { id: 'c-picnic', name: 'Picnic lean', tags: ['couples', 'sitting'], figs: [
+    M(36, 104, { s: .9, t: 170, h: 10, la: [-30, -20], ra: [28, 50], ll: [-14, -4, .5, .5], rl: [-162, 12, .5, .85] }),
+    W(62, 106, { s: .86, t: 196, h: -18, la: [-30, -50], ra: [20, -10], ll: [60, 110, .8, .8], rl: [55, 115, .8, .8] })] },
+  // ===== Friends
+  { id: 'g-trio', name: 'Shoulder to shoulder', tags: ['friends', 'standing'], figs: [
+    W(22, 84, { s: .88, ra: [70, 100], la: [-8, -4] }),
+    W(78, 84, { s: .88, la: [-70, -100], ra: [8, 4] }),
+    M(50, 82, { s: .86, la: [-100, -95, .9, .7], ra: [100, 95, .9, .7] })] },
+  { id: 'g-squad', name: 'Squad sit', tags: ['friends', 'sitting'], seat: [4, 96, 103], figs: [
+    sitW(22, 100, { s: .82, h: 10 }),
+    sitM(50, 98, { s: .8, la: [-12, 60, 1, .9], ra: [12, -60, 1, .9] }),
+    sitW(78, 100, { s: .82, h: -10, ra: [6, -170, 1, .95] })] },
+  { id: 'g-jump', name: 'Jump together', tags: ['friends', 'fun'], figs: [
+    W(29, 74, { s: .82, la: [-150, -170], ra: [150, 170], ll: [-130, -15, .7, 1], rl: [130, 15, .7, 1] }),
+    M(70, 72, { s: .82, la: [-140, -150], ra: [140, 150], ll: [-24, -26], rl: [24, 26] })] },
+  // ===== Selfie & fun
+  { id: 's-arm', name: 'Arm-out selfie', tags: ['selfie', 'women'], figs: [W(50, 86, { h: -10, ra: [140, 160, .6, .45], la: [-10, -4] })] },
+  { id: 's-peace', name: 'Peace sign', tags: ['selfie', 'women'], figs: [W(50, 84, { h: 10, ra: [22, 178, 1, .95], la: [-8, -4] })] },
+  { id: 's-duo', name: 'Duo selfie', tags: ['selfie', 'couples'], figs: [
+    M(38, 90, { s: .92, h: 14, la: [-140, -160, .6, .45], ra: [30, 60] }),
+    W(63, 92, { s: .88, h: -18, la: [-20, -40], ra: [10, 4] })] },
+  { id: 'f-jump', name: 'Jump', tags: ['fun', 'men'], figs: [M(50, 70, { la: [-150, -170], ra: [150, 170], ll: [-130, -15, .7, 1], rl: [130, 15, .7, 1], h: 8 })] },
+  { id: 'f-star', name: 'Star jump', tags: ['fun', 'women'], figs: [W(50, 72, { la: [-128, -130], ra: [128, 130], ll: [-28, -30], rl: [28, 30] })] }
+];
+
+const CATS = [['all', 'All'], ['fav', '♥ Favourites'], ['women', 'Women'], ['men', 'Men'], ['couples', 'Couples'], ['friends', 'Friends'], ['sitting', 'Sitting'], ['selfie', 'Selfie'], ['fun', 'Fun']];
+window.SightlinePoses = { POSES, CATS, poseSVG, poseURL };
+})();
