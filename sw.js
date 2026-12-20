@@ -1,6 +1,6 @@
 // Offline support: serve the app from cache, refresh it in the background.
 const VERSION = 'sightline-v5';
-const FILES = ['./', './index.html', './style.css', './app.js', './poses.js', './manifest.webmanifest',
+const FILES = ['./', './index.html', './style.css', './app.js', './poses.js', './poses-photo.js', './manifest.webmanifest',
   './icons/icon-180.png', './icons/icon-192.png', './icons/icon-512.png'];
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(VERSION).then(c => c.addAll(FILES)).then(() => self.skipWaiting()));

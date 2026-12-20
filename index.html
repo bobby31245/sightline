@@ -48,9 +48,7 @@
     <button id="ratioBtn" class="chip" aria-label="Photo shape"><svg class="ico" viewBox="0 0 24 24"><rect x="7" y="4" width="10" height="16" rx="2" fill="none" stroke="currentColor" stroke-width="2"/></svg><span id="ratioLbl">3:4</span></button>
     <button id="liveBtn" class="chip" aria-pressed="true" aria-label="Live scanning"><i class="dot"></i>Live</button>
     <span class="grow"></span>
-    <button id="poseBtn" class="icon" aria-label="Poses"><svg viewBox="0 0 24 24"><circle cx="12" cy="5" r="2.6" fill="currentColor"/><path d="M12 9v6M12 10l-5 3M12 10l5-2.5M12 15l-3.5 6M12 15l3.5 6" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" fill="none"/></svg></button>
     <button id="gridBtn" class="icon" aria-label="Grid lines" aria-pressed="true"><svg viewBox="0 0 24 24"><path d="M9 3v18M15 3v18M3 9h18M3 15h18" fill="none" stroke="currentColor" stroke-width="1.8"/></svg></button>
-    <button id="timerBtn" class="icon" aria-label="Timer"><svg viewBox="0 0 24 24"><circle cx="12" cy="13" r="8" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 9v4l2.5 2.5M9 2h6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg><span id="timerLbl"></span></button>
   </header>
   <div id="vfWrap">
     <div id="vf">
@@ -67,6 +65,7 @@
       <div id="count"></div>
       <div id="flash"></div>
       <div id="poseIdeas" hidden></div>
+      <svg id="guideLine" hidden><line/></svg>
       <div id="zoomBar"></div>
     </div>
   </div>
@@ -84,6 +83,16 @@
     <svg class="eye" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12s3.5-6 9-6 9 6 9 6-3.5 6-9 6-9-6-9-6z" fill="none" stroke="currentColor" stroke-width="1.8"/><circle cx="12" cy="12" r="2.8" fill="currentColor"/></svg>
     <button id="poseFlip" class="icon" aria-label="Mirror pose"><svg viewBox="0 0 24 24"><path d="M12 3v18M9 7L4 17h5zM15 7l5 10h-5z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg></button>
     <button id="poseClear" class="icon" aria-label="Remove pose"><svg viewBox="0 0 24 24"><path d="M7 7l10 10M17 7L7 17" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg></button>
+  </div>
+  <div class="toolRow">
+    <button id="timerBtn" class="icon" aria-label="Timer"><svg viewBox="0 0 24 24"><circle cx="12" cy="13" r="8" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 9v4l2.5 2.5M9 2h6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg><span id="timerLbl"></span></button>
+    <button id="poseBtn" class="icon" aria-label="Poses"><svg viewBox="0 0 24 24"><circle cx="12" cy="5" r="2.6" fill="currentColor"/><path d="M12 9v6M12 10l-5 3M12 10l5-2.5M12 15l-3.5 6M12 15l3.5 6" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" fill="none"/></svg></button>
+    <button id="evBtn" class="icon" aria-label="Exposure"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M12 3.5a8.5 8.5 0 0 1 0 17z" fill="currentColor"/></svg><span id="evLbl"></span></button>
+    <button id="styleBtn" class="icon" aria-label="Colour style"><svg viewBox="0 0 24 24"><rect x="3.5" y="3.5" width="17" height="17" rx="4" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M12 3.5v17M3.5 12h17" stroke="currentColor" stroke-width="1.2" opacity=".6"/><circle cx="15.5" cy="8.5" r="2.2" fill="currentColor"/></svg></button>
+  </div>
+  <div id="ctl" hidden>
+    <div id="ctlEv" hidden><span>−2</span><input type="range" id="evRange" min="-2" max="2" step="0.1" value="0" aria-label="Exposure"><span>+2</span><b id="evVal">0.0</b></div>
+    <div id="ctlStyle" hidden></div>
   </div>
   <footer class="bar bottom">
     <button id="galleryBtn" class="thumb" aria-label="Your shots"></button>
@@ -158,6 +167,7 @@
 <div id="toast" hidden></div>
 <input type="file" id="fileIn" accept="image/*" hidden>
 
+<script src="poses-photo.js"></script>
 <script src="poses.js"></script>
 <script src="app.js"></script>
 </body>

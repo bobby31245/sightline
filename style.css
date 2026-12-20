@@ -258,3 +258,27 @@ input[type=range]::-moz-range-thumb { width: 26px; height: 26px; border-radius: 
 #poseIdeas button.on { border-color: var(--y); }
 #poseIdeas button img { width: 100%; height: 100%; object-fit: contain; }
 #poseIdeas button.x { width: 30px; height: 30px; border-radius: 50%; color: #fff; font-size: 13px; }
+
+/* ---------- tool row (timer, poses, exposure, style), controls, guide line */
+.toolRow { flex: none; height: 40px; display: flex; justify-content: center; align-items: center; gap: 18px; }
+.toolRow .icon { position: relative; }
+.toolRow .icon.on, #evBtn.on, #styleBtn.on { color: var(--y); }
+#evLbl { position: absolute; right: -14px; top: 2px; font-size: 10px; font-weight: 700; color: var(--y); }
+#ctl { flex: none; padding: 6px 14px 4px; }
+#ctlEv { display: flex; align-items: center; gap: 8px; color: #aeaeb2; font-size: 12px; }
+#ctlEv[hidden], #ctlStyle[hidden] { display: none; }
+#ctlEv input { flex: 1; accent-color: var(--y); }
+#ctlEv b { width: 34px; text-align: right; color: var(--y); font-size: 13px; }
+#ctlStyle { display: flex; gap: 8px; overflow-x: auto; scrollbar-width: none; }
+#ctlStyle::-webkit-scrollbar { display: none; }
+#ctlStyle button { flex: none; display: flex; flex-direction: column; align-items: center; gap: 4px; font-size: 11px; color: #d1d1d6; background: none; border: 0; padding: 0 2px; }
+#ctlStyle button.on { color: var(--y); }
+#ctlStyle .sw { width: 38px; height: 38px; border-radius: 10px; border: 2px solid transparent; background: linear-gradient(135deg, #8aa6c8, #e9c08a); }
+#ctlStyle button.on .sw { border-color: var(--y); }
+.sw.warm { filter: sepia(.25) saturate(1.1); } .sw.golden { filter: sepia(.5) saturate(1.3); } .sw.cool { filter: hue-rotate(-18deg) saturate(.9) brightness(.95); }
+.sw.punchy { filter: contrast(1.35) saturate(1.3); } .sw.soft { filter: contrast(.8) brightness(1.06); } .sw.muted { filter: saturate(.5); } .sw.mono { filter: grayscale(1) contrast(1.2); }
+#styleTint { position: absolute; inset: 0; mix-blend-mode: multiply; pointer-events: none; }
+#guideLine { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; overflow: visible; }
+#guideLine line { stroke: var(--y); stroke-width: 2; stroke-dasharray: 3 6; stroke-linecap: round; opacity: .85; }
+#zoomBar .sep { width: 1px; height: 18px; background: rgba(255,255,255,.3); margin: 0 2px; align-self: center; }
+#zoomBar .camSwitch svg { width: 18px; height: 18px; display: block; margin: auto; }

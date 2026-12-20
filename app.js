@@ -91,9 +91,11 @@ async function startCamera(lens = 'wide') {
   if (lens === 'ultra' && S.ultraId) c = { ...base, deviceId: { exact: S.ultraId } };
   else if (lens === 'wide' && S.wideId) c = { ...base, deviceId: { exact: S.wideId } };
   else if (lens === 'tele' && S.teleId) c = { ...base, deviceId: { exact: S.teleId } };
+  else if (lens === 'front') c = { ...base, width: { ideal: 1920 }, height: { ideal: 1440 }, facingMode: { ideal: 'user' } };
   const stream = await navigator.mediaDevices.getUserMedia({ video: c, audio: false });
   S.stream = stream; S.lens = lens;
   video.srcObject = stream;
+  applyExposure();
   try { await video.play(); } catch {}
   for (let i = 0; i < 80 && !video.videoWidth; i++) await sleep(50);
   if (!S.lensChecked) await findLenses();
@@ -171,7 +173,7 @@ function lensFactor() { return S.lens === 'ultra' ? 0.5 : 1; }
 function shownZoom() { return lensFactor() * (S.view ? baseSize().w / S.view.w : S.zoom); }
 
 /* ---------- zoom bar */
-function zoomStops() { return (S.ultraId ? [0.5] : []).concat([1, 2, 3, 5]); }
+function zoomStops() { return S.lens === 'front' ? [1, 2] : (S.ultraId ? [0.5] : []).concat([1, 2, 4, 8]); }
 function buildZoomBar() {
   const z = shownZoom(), stops = zoomStops();
   let act = stops[0];
@@ -183,11 +185,16 @@ function buildZoomBar() {
     const on = s === act;
     const label = on && Math.abs(z - s) > 0.05 ? fmtZoom(z) : fmtZoom(s);
     return `<button data-z="${s}" class="${on ? 'on' : ''}">${label}</button>`;
-  }).join('');
+  }).join('') + `<i class="sep"></i><button data-cam="1" class="camSwitch" aria-label="Switch camera"><svg viewBox="0 0 24 24"><path d="M4 8.5h3l1.6-2.2h6.8L17 8.5h3v10H4z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/><path d="M9.2 13.3a3 3 0 0 1 5.3-1.6M14.8 13.7a3 3 0 0 1-5.3 1.6" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/><path d="M14.9 10.2v1.7h-1.7M9.1 16.8v-1.7h1.7" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg></button>`;
 }
 $('#zoomBar').addEventListener('pointerdown', e => e.stopPropagation());
 $('#zoomBar').addEventListener('click', async e => {
   const b = e.target.closest('button'); if (!b) return;
+  if (b.dataset.cam) { // front ↔ back
+    cancelSug(); S.zoom = 1; buildZoomBar.key = '';
+    try { await startCamera(S.lens === 'front' ? 'wide' : 'front'); } catch { toast('Couldn’t switch cameras'); }
+    return;
+  }
   const z = +b.dataset.z;
   S.follow = false; S.aligned = false; cross.classList.remove('on');
   if (z === 0.5 && S.lens !== 'ultra') {
@@ -625,6 +632,10 @@ function findProps(M) {
       const sw = w * 0.12, L = run[1] - run[0];
       const eL = x - sw > 0 ? band(x - sw - 3, run[0], sw, L) : 9, eR = x + sw < w ? band(x + 4, run[0], sw, L) : 9;
       if (Math.min(eL, eR) > 1.2) continue; // no smooth surface either side: foliage, water…
+      { // the wall side must be a surface, not sky (a lamp post against the sky is nothing to lean on)
+        const wx = eL < eR ? x + 4 : x - sw - 3, [r, g, b2, Lm] = meanRGB(M, clamp(Math.round(wx), 0, w - 2), run[0], Math.round(sw), Math.max(2, run[1] - run[0]));
+        if (colourName(r, g, b2) === 'blue' && Lm > 105) continue;
+      }
       if (out.some(o => o.type === 'wall' && Math.abs(o.x - x) < w * 0.08)) continue;
       out.push({ type: 'wall', x, y0: run[0], y1: run[1], side: eL < eR ? 'r' : 'l', score: len * (1.2 - 0.3 * Math.min(eL, eR)) });
     } else {
@@ -694,6 +705,11 @@ function placeOnProp(M, pr, id, horizon) {
   }
   const Wp = Hp * 100 / 133;
   const fx0 = x + (flip ? 100 - b.x1 : b.x0) / 100 * Wp, fx1 = x + (flip ? 100 - b.x0 : b.x1) / 100 * Wp;
+  { // feet on something: not on sky
+    const fy = clamp(Math.round(y + b.y1 / 133 * Hp - Hp * 0.06), 0, H - 3), fxa = clamp(Math.round(fx0), 0, W - 3);
+    const [r, g, bl, Lm] = meanRGB(M, fxa, fy, clamp(Math.round(fx1 - fx0), 2, W - fxa), Math.max(2, Math.round(Math.min(H - fy, Hp * 0.06))));
+    if (colourName(r, g, bl) === 'blue' && Lm > 105) return null;
+  }
   if (figU / 133 * Hp < H * 0.28 || fx0 < -W * 0.02 || fx1 > W * 1.02 || y + b.y0 / 133 * Hp < -H * 0.02) return null;
   return { x, y, w: Wp, h: Hp, flip };
 }
@@ -766,6 +782,7 @@ function describe(M, b, kind) {
     line = [clamp(cx - dx * k, 0.04, 0.96), clamp(cy - dy * k, 0.04, 0.96), clamp(cx + dx * k, 0.04, 0.96), clamp(cy + dy * k, 0.04, 0.96)];
   }
   const warm = r - bl > 38 && L > 95, golden = warm && L > 120;
+  const glints = sd > 50 && r - bl > 28 && L > 70 && L < 175; // bright sparkles on darker ground: sun on water
   const lit = L - outL > 16, moody = L < 70, windowed = L - outL > 28 && kind !== 'shot';
   const sky = colourName(r, g, bl) === 'blue' && L > 110;
   const green = g > r + 8 && g > bl + 8;
@@ -774,16 +791,16 @@ function describe(M, b, kind) {
     const ring = colourName(r, g, bl), cc = colourName(core[0], core[1], core[2]);
     name = windowed ? 'bright opening' : ring === 'blue' && cc !== 'blue' ? `${cc} against the sky` : cc !== ring ? `${cc} on ${ring}` : `${cc} detail`;
   } else {
-    const adj = golden ? 'golden' : lit ? 'lit' : moody ? 'moody' : sd > 62 ? 'bold' : sd < 25 ? 'soft' : '';
+    const adj = glints ? '' : golden ? 'golden' : lit ? 'lit' : moody ? 'moody' : sd > 62 ? 'bold' : sd < 25 ? 'soft' : '';
     const noun = lineType === 'diagonal' ? 'diagonal edge' : lineType === 'horizon' ? 'horizon' : lineType === 'vertical' ? 'tall lines' : sky ? 'sky' : green ? 'greenery' : 'scene';
-    name = (adj ? adj + ' ' : '') + noun;
+    name = glints ? 'golden glints' : (adj ? adj + ' ' : '') + noun;
   }
   const light = golden ? 'beautiful light' : lit ? 'nice light on it' : moody ? 'low light' : null;
   const how = kind === 'detail' ? (windowed ? 'frame it with the opening' : 'fill the frame with it')
     : lineType === 'diagonal' ? 'let the edge lead in' : lineType === 'horizon' ? 'keep the horizon level'
     : lineType === 'vertical' ? 'keep the lines straight' : 'hold still';
-  const tip = light ? `${light[0].toUpperCase() + light.slice(1)}, ${how}` : how[0].toUpperCase() + how.slice(1);
-  return { name, tip, line };
+  const tip = glints ? 'Zoom in close; a little darker keeps the glow' : light ? `${light[0].toUpperCase() + light.slice(1)}, ${how}` : how[0].toUpperCase() + how.slice(1);
+  return { name, tip, line, ev: glints ? -0.7 : golden ? -0.3 : 0 };
 }
 
 /* =========================================================
@@ -815,7 +832,7 @@ async function scan() {
   setTarget(shifted(ideas[0], m0));
 }
 function setTarget(R) {
-  S.info = { name: R.name || (R.kind === 'detail' ? 'detail' : 'shot'), tip: R.tip || 'Hold still for best results', line: R.line || null, kind: R.kind };
+  S.info = { name: R.name || (R.kind === 'detail' ? 'detail' : 'shot'), tip: R.tip || 'Hold still for best results', line: R.line || null, kind: R.kind, ev: R.ev || 0 };
   $('#boxLabel').textContent = S.info.name;
   S.target = clampRect(R);
   S.aligned = false; S.follow = false;
@@ -893,6 +910,7 @@ function lockOn() {
   S.aligned = true; S.follow = true;
   box.classList.add('locked'); cross.classList.add('on'); shutter.classList.add('ready');
   setHint(S.info ? S.info.tip : 'Locked on. Hold steady and shoot.', 'g');
+  if (S.info && S.info.ev) suggestEv(S.info.ev, S.info.ev < -0.5 ? 'Keeps the glow' : 'Keeps the highlights');
   const rc = $('#readyChip'); rc.firstChild.textContent = (S.info ? S.info.name : 'Locked') + ' · '; rc.hidden = false;
   try { navigator.vibrate && navigator.vibrate(12); } catch {}
 }
@@ -904,6 +922,18 @@ function drawBox() {
   box.style.transform = `translate3d(${(T.x - V.x) * s}px, ${(T.y - V.y) * s}px, 0)`;
   box.style.width = T.w * s + 'px'; box.style.height = T.h * s + 'px';
   drawLine($('#boxLine'), S.info && S.info.line, T.w * s, T.h * s);
+}
+const guideSvg = $('#guideLine');
+function drawGuide() { // a dashed path from the centre of the screen to the suggested frame
+  const on = !!(S.target && !box.hidden && !S.aligned && !drag);
+  if (!on) { if (!guideSvg.hidden) guideSvg.hidden = true; return; }
+  const V = S.view, s = S.vfW / V.w, T = S.target;
+  const tx = (T.x - V.x + T.w / 2) * s, ty = (T.y - V.y + T.h / 2) * s, cx = S.vfW / 2, cy = S.vfH / 2;
+  const d = Math.hypot(tx - cx, ty - cy), r = Math.min(T.w, T.h) * s / 2;
+  if (d < r + 20) { guideSvg.hidden = true; return; }
+  const k = (d - r) / d, ln = guideSvg.firstChild;
+  guideSvg.hidden = false;
+  ln.setAttribute('x1', cx); ln.setAttribute('y1', cy); ln.setAttribute('x2', cx + (tx - cx) * k); ln.setAttribute('y2', cy + (ty - cy) * k);
 }
 function drawLine(el, ln, w, h) {
   if (!ln) { if (!el.hidden) el.hidden = true; return; }
@@ -954,7 +984,7 @@ function loop(now) {
     S.view = { x: lerp(S.view.x, g.x, 0.35), y: lerp(S.view.y, g.y, 0.35), w: lerp(S.view.w, g.w, 0.35), h: lerp(S.view.h, g.h, 0.35) };
     S.zoom = baseSize().w / S.view.w;
   }
-  applyView(); drawBox(); guide(now); renderLive(); drawLevel();
+  applyView(); drawBox(); guide(now); drawGuide(); renderLive(); drawLevel();
   if ((S.frameNo & 7) === 0) buildZoomBar();
 }
 requestAnimationFrame(loop);
@@ -1000,9 +1030,9 @@ function liveAnalyze() {
     if (best && bi > 0.3 && best.prop === f.prop && best.poseId === f.poseId) {
       best.r = lerpRect(shifted(best.r, best.t0, m), f.r, 0.35); best.t0 = m;
       best.conf = Math.min(1, best.conf + 0.34); best.hit = true;
-      if (f.name) { best.name = f.name; best.tip = f.tip; best.line = f.line; }
+      if (f.name) { best.name = f.name; best.tip = f.tip; best.line = f.line; best.ev = f.ev; }
       if (f.pa) best.pa = f.pa;
-    } else L.cands.push({ id: L.nextId++, kind: f.kind, r: f.r, t0: m, conf: 0.34, hit: true, name: f.name, tip: f.tip, line: f.line, poseId: f.poseId, flip: f.flip, prop: f.prop, pa: f.pa });
+    } else L.cands.push({ id: L.nextId++, kind: f.kind, r: f.r, t0: m, conf: 0.34, hit: true, name: f.name, tip: f.tip, line: f.line, ev: f.ev, poseId: f.poseId, flip: f.flip, prop: f.prop, pa: f.pa });
   }
   for (const c of L.cands) if (!c.hit) c.conf -= 0.2;
   L.cands = L.cands.filter(c => c.conf > 0 && L.kinds[c.kind] && !(S.pose && (c.kind === 'solo' || c.kind === 'couple')));
@@ -1056,7 +1086,7 @@ function renderLive() {
       else {
         const id = c.poseId || spotPoseId(c.kind); el.dataset.pose = id;
         el.className = 'spot' + (c.prop ? ' prop' : '');
-        el.innerHTML = `<img src="${poseURL(POSES.find(p => p.id === id))}" alt=""${c.flip ? ' style="transform:scaleX(-1)"' : ''}><b>${c.prop ? PROP_LABEL[c.prop] : c.kind === 'solo' ? 'Solo spot' : 'Couple spot'}</b>`;
+        el.innerHTML = `<img src="${poseURL(POSES.find(p => p.id === id), c.flip)}" alt=""><b>${c.prop ? PROP_LABEL[c.prop] : c.kind === 'solo' ? 'Solo spot' : 'Couple spot'}</b>`;
         el.setAttribute('aria-label', c.kind === 'solo' ? 'Place one person here' : 'Place a couple here');
       }
       liveEl.appendChild(el);
@@ -1087,7 +1117,7 @@ liveEl.addEventListener('click', e => {
   const c = S.live.cands.find(c => String(c.id) === el.dataset.id); if (!c) return;
   const R = shifted(c.r, c.t0);
   if (c.kind === 'shot' || c.kind === 'detail') {
-    S.sug = { list: [{ ...R, kind: c.kind, name: c.name, tip: c.tip, line: c.line }], idx: 0, total0: motion().slice() };
+    S.sug = { list: [{ ...R, kind: c.kind, name: c.name, tip: c.tip, line: c.line, ev: c.ev }], idx: 0, total0: motion().slice() };
     setTarget(S.sug.list[0]);
   } else {
     const V = S.view, s = S.vfW / V.w;
@@ -1101,8 +1131,8 @@ liveEl.addEventListener('click', e => {
     store.set('poseState', { x: S.pose.x, y: S.pose.y, h: S.pose.h });
     placePose();
     S.live.cands = S.live.cands.filter(c => c.kind === 'shot' || c.kind === 'detail');
-    if (c.prop) toast({ wall: 'Lean the shoulder on the wall, like the figure.', ledge: 'Sit on the ledge where the figure sits.', rail: 'Lean on the rail where the hands are.' }[c.prop] + ' Tap the pose icon for other poses.', 3400);
-    else toast(c.kind === 'solo' ? 'Stand them on the figure. Tap the pose icon to change the pose.' : 'Put the couple where the figures are. Tap the pose icon to change the pose.', 3200);
+    if (c.prop) toast({ wall: 'Lean the shoulder on the wall, like the figure.', ledge: 'Sit on the ledge where the figure sits.', rail: 'Lean on the rail where the hands are.' }[c.prop] + ' Pick another pose in the row below.', 3400);
+    else toast(c.kind === 'solo' ? 'Stand them on the figure. Swipe the row below for other poses.' : 'Put the couple where the figures are. Tap the pose icon to change the pose.', 3200);
   }
 });
 function syncLive() {
@@ -1120,6 +1150,63 @@ $('#liveChips').onclick = e => {
   const k = b.dataset.k; S.live.kinds[k] = !S.live.kinds[k]; store.set('liveKinds', S.live.kinds);
   S.live.cands = S.live.cands.filter(c => S.live.kinds[c.kind]); syncLive();
 };
+
+/* ---------- exposure and colour styles
+   The browser can rarely set the camera's real exposure, so these are applied to the picture: shown live
+   on the viewfinder and handed to the editor as starting adjustments (which you can still change). */
+const STYLES = [
+  { id: 'natural', name: 'Natural', warm: 0, tone: 0, sat: 0 },
+  { id: 'warm', name: 'Warm', warm: 0.35, tone: 0.1, sat: 0.08 },
+  { id: 'golden', name: 'Golden', warm: 0.7, tone: 0.2, sat: 0.16 },
+  { id: 'cool', name: 'Cool', warm: -0.45, tone: 0.06, sat: 0 },
+  { id: 'punchy', name: 'Punchy', warm: 0.05, tone: 0.55, sat: 0.25 },
+  { id: 'soft', name: 'Soft', warm: 0.12, tone: -0.4, sat: -0.1 },
+  { id: 'muted', name: 'Muted', warm: 0, tone: -0.12, sat: -0.42 },
+  { id: 'mono', name: 'Mono', warm: 0, tone: 0.3, sat: -1 }
+];
+S.ev = 0; S.style = store.get('style', 'natural'); S.hwEv = false;
+const tint = document.createElement('div'); tint.id = 'styleTint'; video.after(tint);
+function applyExposure() {
+  const st = STYLES.find(x => x.id === S.style) || STYLES[0];
+  const track = S.stream?.getVideoTracks()[0], caps = track?.getCapabilities?.() || {};
+  S.hwEv = !!caps.exposureCompensation;
+  if (S.hwEv) track.applyConstraints({ advanced: [{ exposureCompensation: clamp(S.ev, caps.exposureCompensation.min, caps.exposureCompensation.max) }] }).catch(() => { S.hwEv = false; });
+  // warmth as per-channel gains, the same ones the editor uses
+  const g = [1 + st.warm * 0.1, 1, 1 - st.warm * 0.12], m = Math.max(...g);
+  const bright = (S.hwEv ? 1 : Math.pow(2, S.ev)) * m;
+  video.style.filter = (bright !== 1 || st.tone || st.sat) ? `brightness(${bright.toFixed(3)}) contrast(${(1 + st.tone * 0.3).toFixed(3)}) saturate(${(1 + st.sat).toFixed(3)})` : '';
+  tint.style.background = st.warm ? `rgb(${g.map(v => Math.round(v / m * 255)).join(',')})` : 'transparent';
+  $('#evLbl').textContent = S.ev ? (S.ev > 0 ? '+' : '') + S.ev.toFixed(1) : '';
+  $('#evBtn').classList.toggle('on', !!S.ev); $('#styleBtn').classList.toggle('on', S.style !== 'natural');
+}
+function styleAdjust() { // what the editor starts with
+  const st = STYLES.find(x => x.id === S.style) || STYLES[0], a = {};
+  if (S.ev && !S.hwEv) a.exposure = Math.round(clamp(S.ev / 1.4 * 100, -100, 100));
+  if (st.warm) a.warmth = Math.round(st.warm * 100);
+  if (st.tone) a.contrast = Math.round(st.tone * 60);
+  if (st.sat) a.saturation = Math.round(st.sat * 100);
+  return a;
+}
+function showCtl(which) {
+  const open = $('#ctl').hidden || $('#' + which).hidden;
+  $('#ctl').hidden = !open; $('#ctlEv').hidden = which !== 'ctlEv'; $('#ctlStyle').hidden = which !== 'ctlStyle';
+  if (open && which === 'ctlStyle') $('#ctlStyle').innerHTML = STYLES.map(x => `<button data-st="${x.id}" class="${x.id === S.style ? 'on' : ''}"><i class="sw ${x.id}"></i>${x.name}</button>`).join('');
+  requestAnimationFrame(layout);
+}
+$('#evBtn').onclick = () => showCtl('ctlEv');
+$('#styleBtn').onclick = () => showCtl('ctlStyle');
+$('#evRange').oninput = e => { S.ev = +e.target.value; $('#evVal').textContent = (S.ev > 0 ? '+' : '') + S.ev.toFixed(1); applyExposure(); };
+$('#evRange').ondblclick = () => { S.ev = 0; $('#evRange').value = 0; $('#evVal').textContent = '0.0'; applyExposure(); };
+$('#ctlStyle').addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b) return;
+  S.style = b.dataset.st; store.set('style', S.style); applyExposure();
+  $('#ctlStyle').querySelectorAll('button').forEach(x => x.classList.toggle('on', x === b));
+});
+function suggestEv(ev, why) { // used when a find wants a different exposure, like glittering water
+  if (S.ev || !ev) return;
+  S.ev = ev; $('#evRange').value = ev; $('#evVal').textContent = ev.toFixed(1); applyExposure();
+  toast(`${why}: exposure ${ev > 0 ? '+' : ''}${ev.toFixed(1)}`, 2200);
+}
 
 /* ---------- level line: keeps the horizon straight using the phone's tilt sensor */
 const levelEl = $('#level');
@@ -1244,7 +1331,10 @@ function placePose() {
   const P = S.pose; if (!P || !S.vfW) return;
   const h = P.h * S.vfH, w = h * 100 / 133;
   poseLayer.style.width = w + 'px'; poseLayer.style.height = h + 'px';
-  poseLayer.style.transform = `translate3d(${P.x * S.vfW - w / 2}px, ${P.y * S.vfH - h / 2}px, 0) scaleX(${P.flip ? -1 : 1})`;
+  poseLayer.style.transform = `translate3d(${P.x * S.vfW - w / 2}px, ${P.y * S.vfH - h / 2}px, 0)`;
+  // mirrored poses are drawn mirrored (a CSS flip spoils the lighting filter in some browsers)
+  const img = poseLayer.firstChild, want = poseURL(POSES.find(p => p.id === P.id), P.flip);
+  if (img && img.getAttribute('src') !== want) img.setAttribute('src', want);
   poseLayer.style.opacity = P.op / 100;
 }
 function openPoses() { show('poses'); renderPoses(); }
@@ -1337,7 +1427,7 @@ const nextVideoFrame = () => new Promise(r => video.requestVideoFrameCallback ? 
 async function settle(ms) { const t = performance.now() + ms; while (performance.now() < t) await nextVideoFrame(); }
 async function sharpCapture(V) {
   const zoom = baseSize().w / V.w; // how far the live view is cropped
-  if (zoom < 1.5 || S.lens === 'ultra') return null;
+  if (zoom < 1.5 || S.lens === 'ultra' || S.lens === 'front') return null;
   const track = S.stream?.getVideoTracks()[0];
   const caps = track?.getCapabilities?.() || {};
   const hw = caps.zoom && caps.zoom.max > 1.2 ? caps.zoom : null;
@@ -1400,6 +1490,7 @@ shutter.onclick = async () => {
   const f = $('#flash'); f.classList.remove('go'); void f.offsetWidth; f.classList.add('go');
   const V = clampRect(S.view);
   const zoomLbl = fmtZoom(shownZoom()), infoName = S.aligned && S.info ? S.info.name : '';
+  const mm = S.lens === 'front' ? 0 : Math.round(24 * shownZoom()); // iPhone main camera ≈ 24 mm
   // the plain crop first, so there is always a photo even if the lens switch fails
   let w = V.w, h = V.h;
   const minLong = 1600, long = Math.max(w, h);
@@ -1417,7 +1508,7 @@ shutter.onclick = async () => {
   cancelSug(true); setHint(DEFAULT_HINT);
   S.zoom = 1; S.anim = null; S.view = centered(1);
   capturing = false;
-  openEditor(c, { from: 'camera', zoom: zoomLbl, name: infoName, when: Date.now() });
+  openEditor(c, { from: 'camera', zoom: zoomLbl, mm, name: infoName, when: Date.now(), adj: styleAdjust() });
 };
 
 /* =========================================================
@@ -1452,7 +1543,7 @@ const ED = { src: null, P: defaults(), committed: null, hist: [], fut: [], tab: 
 function openEditor(canvas, meta) {
   freeCanvas(ED.src);
   ED.src = canvas; ED.meta = meta || {};
-  ED.P = defaults(); ED.committed = clone(ED.P); ED.hist = []; ED.fut = []; ED.ideas = {}; ED.baseKey = '';
+  ED.P = Object.assign(defaults(), ED.meta.adj || {}); ED.committed = clone(ED.P); ED.hist = []; ED.fut = []; ED.ideas = {}; ED.baseKey = '';
   ED.tab = 'looks';
   show('editor');
   rebase();
@@ -1623,11 +1714,11 @@ function composeFrame(img, frame) {
     const cx = c.width / 2, top = pad[0] + h + w * 0.042;
     x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillStyle = '#1c1c1e';
     x.font = `600 ${Math.max(9, w * 0.024)}px -apple-system, "Helvetica Neue", Arial, sans-serif`;
-    x.fillText(ED.meta.title || 'Shot with Sightline', cx, top);
+    x.fillText(ED.meta.title || (/iPhone/.test(navigator.userAgent) ? 'Shot on iPhone · Sightline' : 'Shot with Sightline'), cx, top);
     x.fillStyle = '#8e8e93'; x.font = `${Math.max(8, w * 0.018)}px -apple-system, "Helvetica Neue", Arial, sans-serif`;
     const d = ED.meta.when ? new Date(ED.meta.when) : new Date();
     const when = d.toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' }) + '  ' + d.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });
-    x.fillText([ED.meta.zoom, ED.meta.name, when].filter(Boolean).join('  ·  '), cx, top + w * 0.034);
+    x.fillText([ED.meta.mm ? ED.meta.mm + 'mm' : '', ED.meta.zoom, ED.meta.name, when].filter(Boolean).join('  ·  '), cx, top + w * 0.034);
   }
   if (frame === 'date') {
     const fs = Math.max(10, m * 0.052);

@@ -23,6 +23,7 @@ const COLORS = {
 const rad = a => a * Math.PI / 180;
 const dir = a => [Math.sin(rad(a)), Math.cos(rad(a))];
 const add = (p, d, l) => [p[0] + d[0] * l, p[1] + d[1] * l];
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const f1 = n => Math.round(n * 100) / 100;
 function smooth(pts) { // closed Catmull-Rom → cubic Béziers
   const n = pts.length; let d = `M${f1(pts[0][0])} ${f1(pts[0][1])}`;
@@ -59,7 +60,11 @@ const rot = (v, a) => { const c = Math.cos(rad(a)), s = Math.sin(rad(a)); return
 
 // ---------- one figure
 function figure(f, uid, acc) {
-  const B = BODY[f.g || 'm'], s = (f.s ?? 1) * B.s, col = COLORS[f.c || f.g || 'm'];
+  const B0 = BODY[f.g || 'm'], s = (f.s ?? 1) * B0.s, col = COLORS[f.c || f.g || 'm'];
+  // turn: -1..1, the body rotated toward picture-left (-) or picture-right (+). Seen at an angle the body
+  // gets narrower, the face moves to that side, and the far arm and leg go behind and into shadow.
+  const tn = clamp(f.turn || 0, -1, 1), kw = 0.42 + 0.58 * Math.cos(tn * Math.PI * 0.42);
+  const B = tn ? { ...B0, shW: B0.shW * kw, chest: B0.chest * (0.55 + 0.45 * kw), waist: B0.waist * (0.6 + 0.4 * kw), hipW: B0.hipW * (0.55 + 0.45 * kw), hipJ: B0.hipJ * kw } : B0;
   const T = f.t ?? 180;
   const pelvis = [f.x, f.y];
   const up = dir(T), perp = [-up[1], up[0]];
@@ -78,15 +83,18 @@ function figure(f, uid, acc) {
     P(neck, shDir, B.neckR * 1.05, 0.6)
   ]);
   const headDir = dir(T + (f.h || 0));
-  const neckTop = add(neck, headDir, 3.2 * s);
-  const headC = add(neckTop, headDir, B.head[1] * s * 0.86);
+  const neckTop = add(add(neck, headDir, 3.2 * s), perp, tn * 1.1 * s);
+  const headC = add(add(neckTop, headDir, B.head[1] * s * 0.86), perp, tn * 0.9 * s);
   const limb = (root, L, l1, l2) => {
     const a = add(root, dir(L[0]), l1 * s * (L[2] ?? 1));
     const b = add(a, dir(L[1]), l2 * s * (L[3] ?? 1));
     return { root, a, b, L, behind: !!L[4] };
   };
+  const far = i => tn > 0.3 ? i === 1 : tn < -0.3 ? i === 0 : false; // 0 = picture-left limb
   const arms = [limb(shL, f.la, B.upper, B.fore), limb(shR, f.ra, B.upper, B.fore)];
   const legs = [limb(hipL, f.ll, B.thigh, B.shin), limb(hipR, f.rl, B.thigh, B.shin)];
+  arms.forEach((A, i) => { A.i = i; if (Math.abs(tn) > 0.55 && far(i) && A.L[4] == null) A.behind = true; });
+  legs.forEach((A, i) => { A.i = i; });
   const R = v => v * s;
   // rounded shading: each limb gets a light-to-shadow gradient across its width (light from upper left),
   // and parts further from the camera are a little darker
@@ -105,16 +113,16 @@ function figure(f, uid, acc) {
   const partG = (d, a, b, r, depth = 1) => `<path d="${d}" fill="${grad(a, b, r, depth)}" stroke="${shade(col.line, depth)}" stroke-width="${f1(0.42 * s)}" filter="url(#${uid}L)"/>`;
   const part = (d, depth = 1) => `<path d="${d}" fill="${shade(col.fill, depth)}" stroke="${shade(col.line, depth)}" stroke-width="${f1(0.42 * s)}" filter="url(#${uid}L)"/>`;
   // depth: limbs behind the body are darker; limbs reaching toward the camera (shorter on screen) a touch brighter and thicker
-  const depthOf = L => (L[4] ? 0.78 : 1) * (((L[2] ?? 1) < 0.9 || (L[3] ?? 1) < 0.9) ? 1.06 : 1);
+  const depthOf = (L, i) => (L[4] ? 0.78 : 1) * (far(i) ? 0.86 : 1) * (((L[2] ?? 1) < 0.9 || (L[3] ?? 1) < 0.9) ? 1.06 : 1);
   const armSVG = A => {
-    const hDir = A.L[5] ?? A.L[1], dp = depthOf(A.L), th = (A.L[3] ?? 1) < 0.9 ? 1.08 : 1;
+    const hDir = A.L[5] ?? A.L[1], dp = depthOf(A.L, A.i), th = (A.L[3] ?? 1) < 0.9 ? 1.08 : 1;
     const hEnd = add(A.b, dir(hDir), R(5.2));
     const hand = limbPath(A.b, hEnd, R(B.hand), R(B.hand * 1.12), R(B.hand * 0.8), 0.5);
     return partG(limbPath(A.root, A.a, R(B.ua[0]), R(B.ua[1]), R(B.ua[2]), 0.3), A.root, A.a, R(B.ua[1]), dp) +
            partG(limbPath(A.a, A.b, R(B.fa[0] * th), R(B.fa[1] * th), R(B.fa[2] * th), 0.3), A.a, A.b, R(B.fa[1]), dp) + partG(hand, A.b, hEnd, R(B.hand), dp);
   };
-  const legSVG = (Lg, side, far) => {
-    const fd = Lg.L[5] ?? (Lg.L[1] + side * 28), dp = depthOf(Lg.L) * (far ? 0.9 : 1);
+  const legSVG = (Lg, side, farLeg) => {
+    const fd = Lg.L[5] ?? (Lg.L[1] + side * 28), dp = depthOf(Lg.L, Lg.i) * (farLeg ? 0.9 : 1);
     const toe = add(Lg.b, dir(fd), R(5.2 * ((Lg.L[3] ?? 1) < .5 ? 0.6 : 1)));
     return partG(limbPath(Lg.root, Lg.a, R(B.th[0]), R(B.th[1]), R(B.th[2]), 0.25), Lg.root, Lg.a, R(B.th[1]), dp) +
            partG(limbPath(Lg.a, Lg.b, R(B.sn[0]), R(B.sn[1]), R(B.sn[2]), 0.3), Lg.a, Lg.b, R(B.sn[1]), dp) +
@@ -145,14 +153,27 @@ function figure(f, uid, acc) {
   return `<defs>${defs.join('')}</defs>` + back + backLegsSVG + legsSVG +
     lay(part(limbPath(add(neck, up, -2 * s), neckTop, R(B.neckR), R(B.neckR * 0.95), R(B.neckR * 0.9), 0.5), 0.9) +
     `<path d="${torso}" fill="url(#${tg})" stroke="${col.line}" stroke-width="${f1(0.42 * s)}" filter="url(#${uid}L)"/>` +
-    `<path d="${egg(headC, R(B.head[0]), R(B.head[1]), T + (f.h || 0) - 180)}" fill="url(#${hg})" stroke="${col.line}" stroke-width="${f1(0.42 * s)}" filter="url(#${uid}L)"/>`) +
+    `<path d="${egg(headC, R(B.head[0]), R(B.head[1]), T + (f.h || 0) - 180)}" fill="url(#${hg})" stroke="${col.line}" stroke-width="${f1(0.42 * s)}" filter="url(#${uid}L)"/>` +
+    (Math.abs(tn) > 0.22 ? (() => { // a nose shows which way the face points
+      const hp = [-headDir[1], headDir[0]], nc = add(add(headC, hp, tn * R(B.head[0]) * 0.92), headDir, -R(B.head[1]) * 0.08);
+      return `<ellipse cx="${f1(nc[0])}" cy="${f1(nc[1])}" rx="${f1(R(1.05))}" ry="${f1(R(1.6))}" transform="rotate(${f1(-(T + (f.h || 0) - 180))} ${f1(nc[0])} ${f1(nc[1])})" fill="${shade(col.fill, 1.02)}" stroke="${col.line}" stroke-width="${f1(0.36 * s)}" filter="url(#${uid}L)"/>`;
+    })() : '')) +
     (front ? lay(front) : '');
 }
 let gN = 0;
 const clamp01 = v => Math.max(0, Math.min(1, v));
 
+// a mirrored pose built from mirrored joints, so the lighting still comes from the upper left
+const negL = L => L && [-L[0], -L[1], ...L.slice(2, 5)].concat(L.length > 5 ? [-L[5]] : []);
+function mirrorPose(pose) {
+  return { ...pose, wallR: pose.wall, wall: undefined,
+    seat: pose.seat && [100 - pose.seat[1], 100 - pose.seat[0], pose.seat[2]],
+    figs: pose.figs.map(f => ({ ...f, x: 100 - f.x, t: -(f.t ?? 180), h: -(f.h || 0), sh: -(f.sh || 0), hip: -(f.hip || 0), turn: -(f.turn || 0),
+      la: negL(f.ra), ra: negL(f.la), ll: negL(f.rl), rl: negL(f.ll), legFront: f.legFront === 'l' ? 'r' : f.legFront === 'r' ? 'l' : f.legFront })) };
+}
 let uidN = 0;
 function poseSVG(pose, opts = {}) {
+  if (opts.flip) { pose = mirrorPose(pose); opts = { ...opts, flip: false }; }
   const uid = 'q' + (uidN++).toString(36);
   const filt = `<filter id="${uid}L" x="-20%" y="-20%" width="140%" height="140%" color-interpolation-filters="sRGB">
 <feGaussianBlur in="SourceAlpha" stdDeviation="1.5" result="b"/>
@@ -167,11 +188,12 @@ function poseSVG(pose, opts = {}) {
 <radialGradient id="${uid}G"><stop offset="0" stop-color="#000" stop-opacity=".42"/><stop offset=".6" stop-color="#000" stop-opacity=".16"/><stop offset="1" stop-color="#000" stop-opacity="0"/></radialGradient>`;
   const seat = pose.seat ? `<rect x="${pose.seat[0]}" y="${pose.seat[2]}" width="${pose.seat[1] - pose.seat[0]}" height="${137 - pose.seat[2]}" rx="2.5" fill="rgba(150,160,185,.18)" stroke="rgba(120,135,165,.5)" stroke-width=".7" stroke-dasharray="2.4 1.8"/>` : '';
   const prop = 'fill="rgba(150,160,185,.2)" stroke="rgba(120,135,165,.55)" stroke-width=".7" stroke-dasharray="2.4 1.8"';
-  const wall = pose.wall != null ? `<rect x="-3" y="4" width="${pose.wall + 3}" height="133" rx="2" ${prop}/>` : '';
+  const wall = pose.wall != null ? `<rect x="-3" y="4" width="${pose.wall + 3}" height="133" rx="2" ${prop}/>`
+    : pose.wallR != null ? `<rect x="${100 - pose.wallR}" y="4" width="${pose.wallR + 3}" height="133" rx="2" ${prop}/>` : '';
   const rail = pose.rail ? `<rect x="-3" y="${pose.rail[0] - 1.6}" width="106" height="3.2" rx="1.6" ${prop}/>` : '';
   const figs = pose.figs.map(f => figure(f, uid)).join('');
   // a soft shadow where the feet meet the ground (or under the seat)
-  const bd = poseBounds(pose), gy = pose.seat ? pose.seat[2] + 0.5 : bd.y1 - 0.6;
+  const bd = boundsOf(pose.figs), gy = pose.seat ? pose.seat[2] + 0.5 : bd.y1 - 0.6;
   const ground = `<ellipse cx="${f1((bd.x0 + bd.x1) / 2)}" cy="${f1(Math.min(131, gy))}" rx="${f1((bd.x1 - bd.x0) * 0.62 + 4)}" ry="3.2" fill="url(#${uid}G)"/>`;
   const flip = opts.flip ? ' transform="translate(100 0) scale(-1 1)"' : '';
   return `<svg viewBox="0 0 100 133" xmlns="http://www.w3.org/2000/svg"${opts.size ? ` width="${opts.size[0]}" height="${opts.size[1]}"` : ''}><defs>${filt}</defs><g${flip}>${seat}${wall}${pose.seat ? '' : ground}${pose.rail && !pose.rail[1] ? rail : ''}${figs}${pose.rail && pose.rail[1] ? rail : ''}</g></svg>`;
@@ -187,9 +209,10 @@ function poseBounds(pose) {
   return boundsCache.get(pose.id);
 }
 const urlCache = new Map();
-function poseURL(pose) {
-  if (!urlCache.has(pose.id)) urlCache.set(pose.id, 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(poseSVG(pose, { size: [600, 798] })));
-  return urlCache.get(pose.id);
+function poseURL(pose, flip = false) {
+  const key = pose.id + (flip ? '~' : '');
+  if (!urlCache.has(key)) urlCache.set(key, 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(poseSVG(pose, { size: [600, 798], flip })));
+  return urlCache.get(key);
 }
 
 // ---------- the library
@@ -316,7 +339,26 @@ const POSES = [
   { id: 'f-star', name: 'Star jump', tags: ['fun', 'women'], figs: [W(50, 72, { la: [-128, -130], ra: [128, 130], ll: [-28, -30], rl: [28, 30] })] }
 ];
 
-const CATS = [['all', 'All'], ['fav', '♥ Favourites'], ['women', 'Women'], ['men', 'Men'], ['couples', 'Couples'], ['friends', 'Friends'], ['scene', 'Lean & sit'], ['sitting', 'Sitting'], ['selfie', 'Selfie'], ['fun', 'Fun']];
+const CATS = [['all', 'All'], ['fav', '♥ Favourites'], ['women', 'Women'], ['men', 'Men'], ['couples', 'Couples'], ['friends', 'Friends'], ['photo', 'From photos'], ['scene', 'Lean & sit'], ['sitting', 'Sitting'], ['selfie', 'Selfie'], ['fun', 'Fun']];
+// ---------- poses traced from real photos (poses-photo.js): figures come without a position,
+// so stand them in the box, feet on the ground, and give seated ones a seat
+function boundsOf(figs) {
+  const acc = []; figs.forEach(f => figure(f, 'b', acc));
+  return { x0: Math.min(...acc.map(p => p[0])), x1: Math.max(...acc.map(p => p[0])), y0: Math.min(...acc.map(p => p[1])), y1: Math.max(...acc.map(p => p[1])) };
+}
+const CAT_TAG = { women: 'women', men: 'men', couples: 'couples' }, seenNames = {};
+for (const [cat, list] of Object.entries(window.SIGHTLINE_PHOTO_POSES || {})) list.forEach((q, i) => {
+  const figs = q.figs.map((f, j) => ({ ...f, x: 50 + (q.rel[j] ? q.rel[j][0] : 0), y: 81 + (q.rel[j] ? q.rel[j][1] : 0) }));
+  let b = boundsOf(figs);
+  const tall = b.y1 - b.y0, fit = Math.min(1, 122 / tall, 92 / (b.x1 - b.x0));
+  if (fit < 1) { figs.forEach(f => { f.s = (f.s ?? 1) * fit; f.x = 50 + (f.x - 50) * fit; f.y = 81 + (f.y - 81) * fit; }); b = boundsOf(figs); }
+  const dx = 50 - (b.x0 + b.x1) / 2, dy = 129.5 - b.y1;
+  figs.forEach(f => { f.x += dx; f.y += dy; });
+  const nm = (seenNames[q.name] = (seenNames[q.name] || 0) + 1) > 1 ? `${q.name} ${seenNames[q.name]}` : q.name;
+  const pose = { id: 'p-' + cat[0] + i, name: nm, tags: [CAT_TAG[cat], 'photo'].concat(q.sitting ? ['sitting', 'scene'] : []), figs };
+  if (q.sitting) { const py = Math.max(...figs.map(f => f.y)); b = boundsOf(figs); pose.seat = [Math.max(2, b.x0 - 4), Math.min(98, b.x1 + 4), Math.min(127, py + 3)]; }
+  POSES.push(pose);
+});
 // what a pose needs from the scene: 'wall', 'ledge' (anything with a seat) or 'rail'
 POSES.forEach(p => { if (!p.fit && p.seat) p.fit = 'ledge'; });
 window.SightlinePoses = { POSES, CATS, poseSVG, poseURL, poseBounds };

@@ -13,3 +13,11 @@ Everything runs on the phone. No account, no uploads.
 ## Install on iPhone
 
 Open the site in Safari, tap **Share**, then **Add to Home Screen**.
+
+## Newer features
+
+- **Scene-aware poses**: Live mode looks for walls, ledges and railings and suggests a pose that uses them (shoulder on the wall, sitting on the ledge, leaning on the rail). It reads perspective, so figures further away are drawn smaller. Tap a spot to get a row of other poses that fit it.
+- **Poses from real photos**: about 60 poses were traced from example photos with a body-landmark model and turned into mannequins (category *From photos*). Figures can turn sideways and have rounded shading and shadows.
+- **Exposure and colour styles**: the half-circle button sets exposure; the square button picks a style (Natural, Warm, Golden, Cool, Punchy, Soft, Muted, Mono). Both carry into the editor as adjustments.
+- **Sharper zoom**: zoomed shots use the telephoto lens or the camera's own zoom where Safari allows it.
+- Front camera switch, 0.5× to 8× zoom, level line, a guide line to the suggested frame, and a caption frame with focal length.
