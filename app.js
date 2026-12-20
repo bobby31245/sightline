@@ -38,7 +38,9 @@ const S = {
   ratioIdx: clamp(store.get('ratio', 0), 0, 2), grid: store.get('grid', true), timerIdx: clamp(store.get('timer', 0), 0, 2),
   zoom: 1, view: null, anim: null, follow: false,
   sug: null, target: null, aligned: false, trk: null, frameNo: 0,
-  busy: false, lastHint: ''
+  busy: false, lastHint: '',
+  tgt: null,
+  live: { on: store.get('live', true), kinds: { shot: true, detail: true, solo: true, couple: true, ...store.get('liveKinds', {}) }, cands: [], last: 0, nextId: 1 }
 };
 const ratio = () => RATIOS[S.ratioIdx].r;
 
@@ -117,7 +119,7 @@ function onDims() {
   if (!video.videoWidth) return;
   S.vw = video.videoWidth; S.vh = video.videoHeight;
   video.style.width = S.vw + 'px'; video.style.height = S.vh + 'px';
-  cancelSug(true);
+  cancelSug(true); resetTracker();
   S.zoom = clamp(S.zoom, 1, 10);
   S.view = centered(S.zoom);
   layout();
@@ -300,17 +302,21 @@ function diffAt(A, B, w, h, dx, dy, step) {
   return s / n;
 }
 
-/* ---------- motion tracking: keeps the yellow box glued to the scene */
-function anchorTracker() {
-  if (!S.vw || !S.target) return;
-  const F = grabGray();
-  const prevTotal = S.trk ? S.trk.total : [0, 0];
-  S.trk = { ref: F, T0: { ...S.target }, d: [0, 0], err0: null, base: prevTotal.slice(), total: prevTotal.slice() };
+/* ---------- motion tracking: measures how the scene slides across the sensor,
+   so boxes and spots stay glued to the scene while the phone moves */
+function startTracker() {
+  if (!S.vw) return;
+  S.trk = { ref: grabGray(), d: [0, 0], err0: null, base: [0, 0], total: [0, 0] };
 }
+function resetTracker() { S.trk = null; S.tgt = null; S.live.cands = []; }
+const motion = () => S.trk ? S.trk.total : [0, 0];
+const shifted = (R, t0, m = motion()) => ({ x: R.x + m[0] - t0[0], y: R.y + m[1] - t0[1], w: R.w, h: R.h });
+function pinTarget(R) { S.tgt = { rect: { ...R }, t0: motion().slice() }; S.target = { ...R }; }
 function track() {
   const k = S.trk; if (!k) return;
   const F = grabGray();
-  if (F.w0 !== k.ref.w0 || F.h0 !== k.ref.h0) { anchorTracker(); return; }
+  const reanchor = () => { k.ref = F; k.base = k.total.slice(); k.d = [0, 0]; k.err0 = null; };
+  if (F.w0 !== k.ref.w0 || F.h0 !== k.ref.h0) { reanchor(); return; }
   // coarse search at half resolution around last estimate
   const pdx = Math.round(k.d[0] / 2), pdy = Math.round(k.d[1] / 2);
   let best = { e: Infinity, dx: 0, dy: 0 };
@@ -318,7 +324,7 @@ function track() {
     const e = diffAt(k.ref.l1, F.l1, F.w1, F.h1, dx, dy, 2);
     if (e < best.e) best = { e, dx, dy };
   }
-  if (!isFinite(best.e)) { anchorTracker(); return; }
+  if (!isFinite(best.e)) { reanchor(); return; }
   // refine at full analysis resolution
   const cx = best.dx * 2, cy = best.dy * 2, E = [];
   let fb = { e: Infinity, dx: cx, dy: cy };
@@ -333,17 +339,12 @@ function track() {
   if (ix > 0 && ix < 4) { const a = E[iy * 5 + ix - 1], b = E[iy * 5 + ix], c = E[iy * 5 + ix + 1]; const den = a - 2 * b + c; if (den > 0 && isFinite(den)) sx = clamp(0.5 * (a - c) / den, -0.5, 0.5); }
   if (iy > 0 && iy < 4) { const a = E[(iy - 1) * 5 + ix], b = E[iy * 5 + ix], c = E[(iy + 1) * 5 + ix]; const den = a - 2 * b + c; if (den > 0 && isFinite(den)) sy = clamp(0.5 * (a - c) / den, -0.5, 0.5); }
   const nd = [fb.dx + sx, fb.dy + sy];
-  // light temporal smoothing to kill jitter
-  k.d = [lerp(k.d[0], nd[0], 0.6), lerp(k.d[1], nd[1], 0.6)];
+  k.d = [lerp(k.d[0], nd[0], 0.6), lerp(k.d[1], nd[1], 0.6)]; // light smoothing kills jitter
   if (k.err0 == null) k.err0 = fb.e;
   const scx = S.vw / F.w0, scy = S.vh / F.h0;
-  const T = { x: k.T0.x + k.d[0] * scx, y: k.T0.y + k.d[1] * scy, w: k.T0.w, h: k.T0.h };
-  S.target = T;
   k.total = [k.base[0] + k.d[0] * scx, k.base[1] + k.d[1] * scy];
   // re-anchor when the view has drifted far or the match is getting poor
-  if (Math.abs(k.d[0]) > F.w0 * 0.22 || Math.abs(k.d[1]) > F.h0 * 0.22 || fb.e > k.err0 * 1.9 + 4) {
-    k.ref = F; k.T0 = { ...T }; k.d = [0, 0]; k.err0 = null; k.base = k.total.slice();
-  }
+  if (Math.abs(k.d[0]) > F.w0 * 0.22 || Math.abs(k.d[1]) > F.h0 * 0.22 || fb.e > k.err0 * 1.9 + 4) reanchor();
 }
 
 /* =========================================================
@@ -388,11 +389,8 @@ function pct(a, p) {
   const s = Float32Array.from(a).sort();
   return s[Math.floor((s.length - 1) * p)] || 1;
 }
-/**
- * px: RGBA pixels (w×h). r: crop aspect (w/h).
- * Returns up to n crop rects {x,y,w,h,score} in pixel coords of the analysed image.
- */
-function findShots(px, w, h, r, n = 3, sizes = [0.3, 0.37, 0.45, 0.53, 0.62, 0.72]) {
+/** Builds saliency, detail and brightness maps (as integral images) for an RGBA frame. */
+function analyze(px, w, h) {
   const N = w * h, L = new Float32Array(N), A = new Float32Array(N), B = new Float32Array(N);
   for (let i = 0, j = 0; i < N; i++, j += 4) {
     const R = px[j], G = px[j + 1], Bl = px[j + 2];
@@ -424,6 +422,18 @@ function findShots(px, w, h, r, n = 3, sizes = [0.3, 0.37, 0.45, 0.53, 0.62, 0.7
   }
   const I = integral(sal, w, h), IX = integral(sx, w, h), IY = integral(sy, w, h), IL = integral(L, w, h), IL2 = integral(L2, w, h);
   const total = rsum(I, w, 0, 0, w, h) + 1e-6, meanD = total / N;
+  const eN = new Float32Array(N), fN = new Float32Array(N);
+  for (let i = 0; i < N; i++) { eN[i] = Math.min(1, ed[i] / ne); fN[i] = Math.min(1, ft[i] / nf); }
+  const IE = integral(eN, w, h), IF = integral(fN, w, h), IA = integral(Ab, w, h), IB = integral(Bb, w, h);
+  const meanE = rsum(IE, w, 0, 0, w, h) / N + 1e-6, meanF = rsum(IF, w, 0, 0, w, h) / N + 1e-6;
+  return { w, h, I, IX, IY, IL, IL2, total, meanD, IE, IF, IA, IB, meanE, meanF };
+}
+/**
+ * Scores every candidate crop of aspect r (w/h) for composition.
+ * Returns up to n crop rects {x,y,w,h,score} in pixel coords of the analysed image.
+ */
+function shotsFrom(M, r, n = 3, sizes = [0.3, 0.37, 0.45, 0.53, 0.62, 0.72]) {
+  const { w, h, I, IX, IY, IL, IL2, total, meanD } = M;
   const bw = Math.min(w, h * r);
   const TH = [[1 / 3, 1 / 3], [2 / 3, 1 / 3], [1 / 3, 2 / 3], [2 / 3, 2 / 3]];
   const cands = [];
@@ -462,6 +472,103 @@ function findShots(px, w, h, r, n = 3, sizes = [0.3, 0.37, 0.45, 0.53, 0.62, 0.7
   }
   return out;
 }
+function findShots(px, w, h, r, n, sizes) { return shotsFrom(analyze(px, w, h), r, n, sizes); }
+
+/**
+ * "What I see → what I take": small, tight crops around one subject that stands out
+ * against a calm background (a sign against the sea, a cherry on cardboard, a cactus
+ * against the sky), or a bright opening framed by darker surroundings.
+ */
+function detailsFrom(M, r, n = 2, sizes = [0.14, 0.18, 0.23, 0.29, 0.36]) {
+  const { w, h, I, IE, IL, IA, IB, meanD, meanE } = M;
+  const bw = Math.min(w, h * r), cands = [];
+  for (const f of sizes) {
+    const cw = Math.round(bw * f), ch = Math.round(cw / r);
+    if (cw < 10 || ch < 10 || ch > h) continue;
+    const step = Math.max(2, Math.round(cw * 0.1));
+    const ix = Math.round(cw * 0.24), iy = Math.round(ch * 0.24), kw = cw - 2 * ix, kh = ch - 2 * iy;
+    const area = cw * ch, kArea = kw * kh, rArea = area - kArea;
+    for (let y = 0; y + ch <= h; y += step) for (let x = 0; x + cw <= w; x += step) {
+      const sAll = rsum(I, w, x, y, cw, ch), sCore = rsum(I, w, x + ix, y + iy, kw, kh);
+      const dCore = sCore / kArea / meanD, dRing = (sAll - sCore) / rArea / meanD;
+      if (dCore < 0.6) continue;
+      const eAll = rsum(IE, w, x, y, cw, ch), eCore = rsum(IE, w, x + ix, y + iy, kw, kh);
+      const eRing = (eAll - eCore) / rArea / meanE;
+      // colour/brightness difference between subject (core) and its surroundings (ring)
+      const mean = (IM, xx, yy, ww, hh) => rsum(IM, w, xx, yy, ww, hh);
+      const cL = mean(IL, x + ix, y + iy, kw, kh) / kArea, rL = (mean(IL, x, y, cw, ch) - mean(IL, x + ix, y + iy, kw, kh)) / rArea;
+      const cA = mean(IA, x + ix, y + iy, kw, kh) / kArea, rA = (mean(IA, x, y, cw, ch) - mean(IA, x + ix, y + iy, kw, kh)) / rArea;
+      const cB = mean(IB, x + ix, y + iy, kw, kh) / kArea, rB = (mean(IB, x, y, cw, ch) - mean(IB, x + ix, y + iy, kw, kh)) / rArea;
+      const pop = Math.min(1, Math.sqrt(0.5 * (cL - rL) ** 2 + (cA - rA) ** 2 + (cB - rB) ** 2) / 55);
+      // a bright window framed by darker surroundings (alley gap, doorway, gap in trees)
+      const ox = Math.max(0, x - Math.round(cw * 0.5)), oy = Math.max(0, y - Math.round(ch * 0.3));
+      const ow = Math.min(w, x + cw + Math.round(cw * 0.5)) - ox, oh = Math.min(h, y + ch + Math.round(ch * 0.3)) - oy;
+      const outL = (mean(IL, ox, oy, ow, oh) - mean(IL, x, y, cw, ch)) / Math.max(1, ow * oh - area);
+      const inL = mean(IL, x, y, cw, ch) / area;
+      const windowed = clamp((inL - outL) / 45, 0, 1);
+      const isolation = Math.min(4, dCore / (dRing + 0.25));
+      const calm = Math.exp(-0.9 * Math.max(0, eRing - 0.55));
+      const presence = clamp(dCore / 1.6, 0, 1);
+      const sizeP = Math.exp(-Math.pow((f - 0.22) / 0.12, 2));
+      // the subject needs some shape or texture of its own, not just a patch of plain sky
+      const structure = clamp((eCore / kArea / meanE) / 0.7, 0.25, 1);
+      const score = presence * Math.pow(isolation, 0.75) * calm * (0.35 + 0.65 * pop) * (1 + 0.45 * windowed) * (0.7 + 0.3 * sizeP) * structure;
+      cands.push({ x, y, w: cw, h: ch, score });
+    }
+  }
+  cands.sort((a, b) => b.score - a.score);
+  const out = [];
+  for (const c of cands) {
+    if (out.every(o => iou(o, c) < 0.15 && !(c.x >= o.x && c.y >= o.y && c.x + c.w <= o.x + o.w && c.y + c.h <= o.y + o.h))) out.push(c);
+    if (out.length >= n) break;
+  }
+  return out;
+}
+
+/**
+ * Finds where a person (solo) or two people (couple) would look best:
+ * a calm background behind body and head, standing on a third of the frame,
+ * near the bottom, without covering the most eye-catching part of the view.
+ */
+function findSpot(M, kind) {
+  const { w, h, IE, IF, meanE, meanF } = M;
+  const asp = kind === 'solo' ? 0.36 : 0.74;
+  let best = null;
+  for (const hf of [0.48, 0.58, 0.68]) {
+    const sh = Math.round(h * hf), sw = Math.round(sh * asp);
+    if (sw >= w * 0.8) continue;
+    const step = Math.max(2, Math.round(sw * 0.12)), ys = Math.max(2, Math.round(h * 0.035));
+    for (let yb = Math.round(h * 0.84); yb <= h; yb += ys) {
+      const y = yb - sh; if (y < 0) continue;
+      const upH = Math.round(sh * 0.72), hdH = Math.round(sh * 0.26);
+      for (let x = 0; x + sw <= w; x += step) {
+        const eUp = rsum(IE, w, x, y, sw, upH) / (sw * upH) / meanE;
+        const eHead = rsum(IE, w, x, y, sw, hdH) / (sw * hdH) / meanE;
+        const fIn = rsum(IF, w, x, y, sw, sh) / (sw * sh) / meanF;
+        const clean = Math.exp(-0.9 * Math.max(0, eUp - 0.35)) * Math.exp(-0.7 * Math.max(0, eHead - 0.3));
+        const cover = 1 - 0.45 * clamp(fIn - 1.1, 0, 1);
+        const cx = (x + sw / 2) / w;
+        const place = Math.max(1 - Math.min(Math.abs(cx - 1 / 3), Math.abs(cx - 2 / 3)) / 0.2, 0.75 * (1 - Math.abs(cx - 0.5) / 0.15), 0.2);
+        const ground = 1 - 0.3 * Math.abs(yb / h - 0.95) / 0.12;
+        const score = clean * cover * (0.55 + 0.45 * place) * ground * (0.85 + 0.15 * hf);
+        if (!best || score > best.score) best = { x, y, w: sw, h: sh, score };
+      }
+    }
+  }
+  return best && best.score > 0.22 ? best : null;
+}
+/** Grabs the on-screen part of the camera frame at analysis size. */
+const gv = { a: mkCanvas(2, 2), b: mkCanvas(2, 2) };
+function grabView(V, aw, ah) {
+  const { a, b } = gv;
+  if (a.width !== aw * 2 || a.height !== ah * 2) { a.width = aw * 2; a.height = ah * 2; }
+  if (b.width !== aw || b.height !== ah) { b.width = aw; b.height = ah; }
+  const x = ctx2d(a); x.imageSmoothingQuality = 'high';
+  x.drawImage(video, V.x, V.y, V.w, V.h, 0, 0, a.width, a.height);
+  const x2 = ctx2d(b, true); x2.imageSmoothingQuality = 'high';
+  x2.drawImage(a, 0, 0, aw, ah);
+  return x2.getImageData(0, 0, aw, ah);
+}
 
 /* =========================================================
    Scan flow
@@ -476,41 +583,39 @@ async function scan() {
   const t0 = performance.now();
   const V = { ...S.view };
   const aw = 200, ah = Math.round(aw / ratio());
-  const c = mkCanvas(aw * 2, ah * 2), x = ctx2d(c); x.imageSmoothingQuality = 'high';
-  x.drawImage(video, V.x, V.y, V.w, V.h, 0, 0, c.width, c.height);
-  const c2 = mkCanvas(aw, ah), x2 = ctx2d(c2, true); x2.imageSmoothingQuality = 'high';
-  x2.drawImage(c, 0, 0, aw, ah);
-  const img = x2.getImageData(0, 0, aw, ah);
-  freeCanvas(c); freeCanvas(c2);
-  const ideas = findShots(img.data, aw, ah, ratio(), 3).map(b => ({
-    x: V.x + b.x * V.w / aw, y: V.y + b.y * V.h / ah, w: b.w * V.w / aw, h: b.h * V.w / aw
+  if (!S.trk) startTracker();
+  const m0 = motion().slice();
+  const img = grabView(V, aw, ah);
+  const MA = analyze(img.data, aw, ah);
+  const ideas = shotsFrom(MA, ratio(), 2).map(b => ({ ...b, kind: 'shot' })).concat(detailsFrom(MA, ratio(), 2).map(b => ({ ...b, kind: 'detail' }))).map(b => ({
+    x: V.x + b.x * V.w / aw, y: V.y + b.y * V.h / ah, w: b.w * V.w / aw, h: b.h * V.w / aw, kind: b.kind
   }));
   await sleep(Math.max(0, 950 - (performance.now() - t0)));
   vf.classList.remove('scanning'); scanBtn.classList.remove('busy');
   S.busy = false;
   if (S.screen !== 'cam') return;
   if (!ideas.length) { setHint('Nothing stood out. Try another angle.', ''); return; }
-  S.trk = null;
-  S.sug = { list: ideas, idx: 0, total0: [0, 0] };
-  setTarget(ideas[0]);
-  S.sug.total0 = S.trk ? S.trk.total.slice() : [0, 0];
+  S.sug = { list: ideas, idx: 0, total0: m0 };
+  setTarget(shifted(ideas[0], m0));
 }
 function setTarget(R) {
   S.target = clampRect(R);
   S.aligned = false; S.follow = false;
-  anchorTracker();
+  if (!S.trk) startTracker();
+  pinTarget(S.target);
   box.hidden = false; box.classList.remove('locked', 'pop'); void box.offsetWidth; box.classList.add('pop');
   cross.classList.remove('on'); shutter.classList.remove('ready');
   scanBtn.classList.add('x'); scanBtn.setAttribute('aria-label', 'Clear suggestion');
   const n = S.sug.list.length;
   $('#nextIdea').hidden = n < 2;
   $('#nextIdea').textContent = `Idea ${S.sug.idx + 1} of ${n} ›`;
+  if (S.sug.list[S.sug.idx].kind === 'detail' || S.target.w < S.view.w * 0.4) { setHint('A detail worth isolating. Zoom in on it.', 'y'); S.hintHold = performance.now() + 2200; return; }
   setHint('Size the frame. It locks when you let go.', 'y');
   S.hintHold = performance.now() + 2200;
 }
 function cancelSug(silent) {
   const had = !!S.sug;
-  S.sug = null; S.target = null; S.trk = null; S.aligned = false; S.follow = false;
+  S.sug = null; S.target = null; S.tgt = null; S.aligned = false; S.follow = false;
   box.hidden = true; cross.classList.remove('on'); shutter.classList.remove('ready');
   scanBtn.classList.remove('x'); scanBtn.setAttribute('aria-label', 'Find a shot');
   $('#nextIdea').hidden = true;
@@ -520,11 +625,9 @@ function cancelSug(silent) {
 $('#nextIdea').onclick = () => {
   const sg = S.sug; if (!sg) return;
   sg.idx = (sg.idx + 1) % sg.list.length;
-  const cur = S.trk ? S.trk.total : [0, 0];
-  const R = sg.list[sg.idx];
   S.anim = null;
   if (S.aligned) S.view = centered(baseSize().w / S.view.w);
-  setTarget({ ...R, x: R.x + cur[0] - sg.total0[0], y: R.y + cur[1] - sg.total0[1] });
+  setTarget(shifted(sg.list[sg.idx], sg.total0));
 };
 scanBtn.onclick = () => { if (S.sug) cancelSug(); else scan(); };
 
@@ -555,7 +658,7 @@ const endDrag = () => {
   if (!drag) return;
   const d = drag; drag = null; box.classList.remove('dragging');
   if (!d.moved) { glideToTarget(); return; }
-  anchorTracker();
+  pinTarget(S.target);
   S.hintHold = performance.now() + 1400;
   setHint('Locked. Aim at it, zoom in, or tap the box.', 'y');
 };
@@ -612,17 +715,155 @@ function loop(now) {
   requestAnimationFrame(loop);
   if (S.screen !== 'cam' || !S.vw || !S.view) return;
   S.frameNo++;
-  if (S.trk && !drag && (S.frameNo & 1) === 0 && video.readyState >= 2) track();
+  const needTrk = (S.sug || S.live.on) && video.readyState >= 2;
+  if (!needTrk) { if (S.trk) resetTracker(); }
+  else if (!S.trk) startTracker();
+  else if ((S.frameNo & 1) === 0) track();
+  if (S.tgt && !drag) S.target = shifted(S.tgt.rect, S.tgt.t0);
+  if (S.live.on && !S.sug && !S.busy && !capturing && now - S.live.last > 650 && video.readyState >= 2) liveAnalyze();
   if (S.anim) stepAnim(now);
   else if (S.follow && S.target) {
     const g = clampRect(S.target);
     S.view = { x: lerp(S.view.x, g.x, 0.35), y: lerp(S.view.y, g.y, 0.35), w: lerp(S.view.w, g.w, 0.35), h: lerp(S.view.h, g.h, 0.35) };
     S.zoom = baseSize().w / S.view.w;
   }
-  applyView(); drawBox(); guide(now);
+  applyView(); drawBox(); guide(now); renderLive();
   if ((S.frameNo & 7) === 0) buildZoomBar();
 }
 requestAnimationFrame(loop);
+
+/* =========================================================
+   Live mode: keeps scanning while you point the camera
+   ========================================================= */
+const liveEl = $('#live'), liveStatus = $('#liveStatus');
+const SPOT_POSE = { solo: 'w-hip', couple: 'c-sidebyside' };
+function lerpRect(a, b, t) { return { x: lerp(a.x, b.x, t), y: lerp(a.y, b.y, t), w: lerp(a.w, b.w, t), h: lerp(a.h, b.h, t) }; }
+function liveAnalyze() {
+  const L = S.live; L.last = performance.now();
+  if (!S.trk) return;
+  const V = { ...S.view }, m = motion().slice();
+  const aw = 160, ah = Math.round(aw / ratio());
+  const M = analyze(grabView(V, aw, ah).data, aw, ah);
+  const k = V.w / aw;
+  const toS = b => ({ x: V.x + b.x * k, y: V.y + b.y * k, w: b.w * k, h: b.h * k });
+  const found = [];
+  if (L.kinds.shot) shotsFrom(M, ratio(), 2, [0.38, 0.47, 0.56, 0.66]).forEach(b => found.push({ kind: 'shot', r: toS(b) }));
+  if (L.kinds.detail) detailsFrom(M, ratio(), 1).forEach(b => found.push({ kind: 'detail', r: toS(b) }));
+  if (!S.pose) for (const kind of ['solo', 'couple']) if (L.kinds[kind]) { const b = findSpot(M, kind); if (b) found.push({ kind, r: toS(b) }); }
+  // match with what we already show, so suggestions settle instead of flickering
+  for (const c of L.cands) c.hit = false;
+  for (const f of found) {
+    let best = null, bi = 0;
+    for (const c of L.cands) if (c.kind === f.kind && !c.hit) { const v = iou(shifted(c.r, c.t0, m), f.r); if (v > bi) { bi = v; best = c; } }
+    if (best && bi > 0.3) {
+      best.r = lerpRect(shifted(best.r, best.t0, m), f.r, 0.35); best.t0 = m;
+      best.conf = Math.min(1, best.conf + 0.34); best.hit = true;
+    } else L.cands.push({ id: L.nextId++, kind: f.kind, r: f.r, t0: m, conf: 0.34, hit: true });
+  }
+  for (const c of L.cands) if (!c.hit) c.conf -= 0.2;
+  L.cands = L.cands.filter(c => c.conf > 0 && L.kinds[c.kind] && !(S.pose && (c.kind === 'solo' || c.kind === 'couple')));
+}
+function spotPoseId(kind) {
+  const last = store.get('pose', null), p = last && POSES.find(p => p.id === last);
+  if (p && (kind === 'solo' ? p.figs.length === 1 : p.figs.length === 2)) return p.id;
+  return SPOT_POSE[kind];
+}
+// where the pose image goes so its figure fills a spot rect (all in vf pixels)
+function poseBoxFor(id, sx, sy, sw, sh) {
+  const b = poseBounds(POSES.find(p => p.id === id));
+  const H = sh / ((b.y1 - b.y0) / 133), W = H * 100 / 133;
+  return { x: sx + sw / 2 - (b.x0 + b.x1) / 2 / 100 * W, y: sy + sh - b.y1 / 133 * H, w: W, h: H };
+}
+function visibleShare(R, V) {
+  const ix = Math.max(0, Math.min(R.x + R.w, V.x + V.w) - Math.max(R.x, V.x));
+  const iy = Math.max(0, Math.min(R.y + R.h, V.y + V.h) - Math.max(R.y, V.y));
+  return ix * iy / (R.w * R.h);
+}
+function setShown(el, on) { if (el.hidden === on) el.hidden = !on; }
+function renderLive() {
+  const L = S.live, on = L.on && !S.sug;
+  setShown(liveEl, on); if (!on) setShown(liveStatus, false);
+  setShown($('#liveChips'), on); setShown(hintEl, !on);
+  if (!on) return;
+  const V = S.view, s = S.vfW / V.w, m = motion();
+  const ready = L.cands.map(c => ({ c, R: shifted(c.r, c.t0, m) }))
+    .filter(o => o.c.conf >= 0.6 && visibleShare(o.R, V) > 0.7)
+    .sort((a, b) => b.c.conf - a.c.conf);
+  // keep the screen calm: one of each, and never two things on top of each other
+  const pick = [];
+  const free = o => pick.every(p => iou(p.R, o.R) < (p.c.kind === 'shot' || o.c.kind === 'shot' ? 0.5 : 0.08));
+  for (const k of ['detail', 'shot', 'solo', 'couple']) { const o = ready.find(o => o.c.kind === k && free(o)); if (o) pick.push(o); }
+  const shots = pick.filter(o => o.c.kind === 'shot'), details = pick.filter(o => o.c.kind === 'detail');
+  const spots = pick.filter(o => o.c.kind === 'solo' || o.c.kind === 'couple');
+  const shown = shots.concat(details, spots);
+  const keep = new Set();
+  for (const { c, R } of shown) {
+    keep.add(String(c.id));
+    let el = liveEl.querySelector(`[data-id="${c.id}"]`);
+    const x = (R.x - V.x) * s, y = (R.y - V.y) * s, w = R.w * s, h = R.h * s;
+    if (!el) {
+      el = document.createElement('button');
+      el.dataset.id = c.id;
+      if (c.kind === 'shot' || c.kind === 'detail') {
+        el.className = 'cand ' + c.kind; el.innerHTML = c.kind === 'shot' ? '<b>✦ Shot</b>' : '<b>◎ Detail</b>';
+        el.setAttribute('aria-label', c.kind === 'shot' ? 'Use this shot' : 'Use this detail');
+      }
+      else {
+        const id = spotPoseId(c.kind); el.dataset.pose = id;
+        el.className = 'spot';
+        el.innerHTML = `<img src="${poseURL(POSES.find(p => p.id === id))}" alt=""><b>${c.kind === 'solo' ? 'Solo spot' : 'Couple spot'}</b>`;
+        el.setAttribute('aria-label', c.kind === 'solo' ? 'Place one person here' : 'Place a couple here');
+      }
+      liveEl.appendChild(el);
+    }
+    el.style.transform = `translate3d(${x}px, ${y}px, 0)`;
+    el.style.width = w + 'px'; el.style.height = h + 'px';
+    el.style.opacity = clamp((c.conf - 0.45) / 0.45, 0.4, 1);
+    if (c.kind === 'solo' || c.kind === 'couple') {
+      const pb = poseBoxFor(el.dataset.pose, 0, 0, w, h), img = el.firstChild;
+      img.style.left = pb.x + 'px'; img.style.top = pb.y + 'px'; img.style.width = pb.w + 'px'; img.style.height = pb.h + 'px';
+    }
+  }
+  for (const el of [...liveEl.children]) if (!keep.has(el.dataset.id)) el.remove();
+  const nS = shots.length, nD = details.length, nP = spots.length;
+  const txt = nS + nD + nP ? [nS ? `${nS} shot${nS > 1 ? 's' : ''}` : '', nD ? 'a detail' : '', nP ? `${nP} spot${nP > 1 ? 's' : ''}` : ''].filter(Boolean).join(' · ') + ' · tap one' : 'Live · looking…';
+  const sp = liveStatus.lastChild; if (sp.textContent !== txt) sp.textContent = txt;
+  setShown(liveStatus, !pick.length);
+}
+liveEl.addEventListener('pointerdown', e => { if (e.target.closest('button')) e.stopPropagation(); });
+liveEl.addEventListener('click', e => {
+  const el = e.target.closest('button'); if (!el) return;
+  const c = S.live.cands.find(c => String(c.id) === el.dataset.id); if (!c) return;
+  const R = shifted(c.r, c.t0);
+  if (c.kind === 'shot' || c.kind === 'detail') {
+    S.sug = { list: [{ ...R, kind: c.kind }], idx: 0, total0: motion().slice() };
+    setTarget(R);
+  } else {
+    const V = S.view, s = S.vfW / V.w;
+    const pb = poseBoxFor(el.dataset.pose, (R.x - V.x) * s, (R.y - V.y) * s, R.w * s, R.h * s);
+    setPose(el.dataset.pose);
+    S.pose.x = (pb.x + pb.w / 2) / S.vfW; S.pose.y = (pb.y + pb.h / 2) / S.vfH; S.pose.h = pb.h / S.vfH;
+    store.set('poseState', { x: S.pose.x, y: S.pose.y, h: S.pose.h });
+    placePose();
+    S.live.cands = S.live.cands.filter(c => c.kind === 'shot' || c.kind === 'detail');
+    toast(c.kind === 'solo' ? 'Stand them on the figure. Tap the pose icon to change the pose.' : 'Put the couple where the figures are. Tap the pose icon to change the pose.', 3200);
+  }
+});
+function syncLive() {
+  const L = S.live;
+  $('#liveBtn').setAttribute('aria-pressed', L.on);
+  document.querySelectorAll('#liveChips button').forEach(b => b.classList.toggle('on', !!L.kinds[b.dataset.k]));
+  if (!L.on) { L.cands = []; liveEl.innerHTML = ''; setHint(DEFAULT_HINT); }
+}
+$('#liveBtn').onclick = () => {
+  S.live.on = !S.live.on; store.set('live', S.live.on); syncLive();
+  toast(S.live.on ? 'Live: just point the camera' : 'Live off. Tap ✦ to scan', 1600);
+};
+$('#liveChips').onclick = e => {
+  const b = e.target.closest('button'); if (!b) return;
+  const k = b.dataset.k; S.live.kinds[k] = !S.live.kinds[k]; store.set('liveKinds', S.live.kinds);
+  S.live.cands = S.live.cands.filter(c => S.live.kinds[c.kind]); syncLive();
+};
 
 /* ---------- top bar */
 function syncTop() {
@@ -641,12 +882,12 @@ $('#ratioBtn').onclick = () => {
 };
 $('#gridBtn').onclick = () => { S.grid = !S.grid; store.set('grid', S.grid); syncTop(); };
 $('#timerBtn').onclick = () => { S.timerIdx = (S.timerIdx + 1) % TIMERS.length; store.set('timer', S.timerIdx); syncTop(); toast(TIMERS[S.timerIdx] ? `Timer: ${TIMERS[S.timerIdx]} seconds` : 'Timer off', 1200); };
-syncTop();
+syncTop(); syncLive();
 
 /* =========================================================
    Poses: a see-through mannequin to copy
    ========================================================= */
-const { POSES, CATS, poseURL } = window.SightlinePoses;
+const { POSES, CATS, poseURL, poseBounds } = window.SightlinePoses;
 const poseLayer = $('#poseLayer');
 let poseCat = 'all';
 const favs = new Set(store.get('favPoses', []));
@@ -794,8 +1035,10 @@ function ideasFor(aspect) {
   const img = x2.getImageData(0, 0, aw, ah);
   freeCanvas(c); freeCanvas(c2);
   const k = W / aw;
-  return ED.ideas[aspect] = findShots(img.data, aw, ah, r, 3, [0.42, 0.5, 0.58, 0.66, 0.75, 0.84])
-    .map(b => ({ x: b.x * k, y: b.y * k, w: b.w * k, h: b.h * k }));
+  const MA = analyze(img.data, aw, ah);
+  return ED.ideas[aspect] = shotsFrom(MA, r, 3, [0.42, 0.5, 0.58, 0.66, 0.75, 0.84]).map(b => ({ ...b, kind: 'shot' }))
+    .concat(detailsFrom(MA, r, 2, [0.2, 0.26, 0.32, 0.4]).map(b => ({ ...b, kind: 'detail' })))
+    .map(b => ({ x: b.x * k, y: b.y * k, w: b.w * k, h: b.h * k, kind: b.kind }));
 }
 function cropRect(P = ED.P) {
   const r = aspectRatioOf(P.aspect);
@@ -1015,9 +1258,10 @@ function renderTabs() {
   } else if (ED.tab === 'crop') {
     const ideas = ideasFor(P.aspect);
     const full = fullCrop(aspectRatioOf(P.aspect));
-    const tiles = [{ i: -1, n: P.aspect === 'fit' ? 'Full' : 'Centre', R: full }].concat(ideas.map((R, i) => ({ i, n: `Idea ${i + 1}`, R })));
+    let nI = 0, nD = 0;
+    const tiles = [{ i: -1, n: P.aspect === 'fit' ? 'Full' : 'Centre', R: full }].concat(ideas.map((R, i) => ({ i, n: R.kind === 'detail' ? `◎ Detail ${++nD}` : `✦ Idea ${++nI}`, R })));
     html = `<div class="cropWrap"><div class="aspRow">${ASPECTS.map(([k, n]) => `<button data-asp="${k}" class="${P.aspect === k ? 'on' : ''}">${n}</button>`).join('')}</div>
-      <div class="strip">${tiles.map(t => `<button class="tile${P.crop === t.i ? ' on' : ''}" data-crop="${t.i}"><i class="pic" style="background-image:url(${cropThumb(t.R)})"></i><span>${t.i >= 0 ? '✦ ' : ''}${t.n}</span></button>`).join('')}</div></div>`;
+      <div class="strip">${tiles.map(t => `<button class="tile${P.crop === t.i ? ' on' : ''}" data-crop="${t.i}"><i class="pic" style="background-image:url(${cropThumb(t.R)})"></i><span>${t.n}</span></button>`).join('')}</div></div>`;
   }
   panel.innerHTML = html;
   const sl = (ED.tab === 'adjust' || ED.tab === 'effects') ? ED.sel[ED.tab] : (ED.tab === 'looks' && P.look !== 'original' ? 'strength' : null);
@@ -1299,5 +1543,5 @@ if ('serviceWorker' in navigator && location.protocol === 'https:') {
 }
 
 // test hook
-window.__sightline = { S, ED, findShots };
+window.__sightline = { S, ED, findShots, analyze, shotsFrom, detailsFrom, findSpot };
 }

@@ -58,7 +58,7 @@ function egg(c, rx, ry, ang, jaw = 0.78) { // head: wider crown, narrower chin
 const rot = (v, a) => { const c = Math.cos(rad(a)), s = Math.sin(rad(a)); return [v[0] * c - v[1] * s, v[0] * s + v[1] * c]; };
 
 // ---------- one figure
-function figure(f, uid) {
+function figure(f, uid, acc) {
   const B = BODY[f.g || 'm'], s = (f.s ?? 1) * B.s, col = COLORS[f.c || f.g || 'm'];
   const T = f.t ?? 180;
   const pelvis = [f.x, f.y];
@@ -102,6 +102,13 @@ function figure(f, uid) {
            part(limbPath(Lg.a, Lg.b, R(B.sn[0]), R(B.sn[1]), R(B.sn[2]), 0.3)) +
            part(limbPath(add(Lg.b, dir(fd), R(-0.5)), toe, R(B.foot * 0.95), R(B.foot), R(B.foot * 0.85), 0.5));
   };
+  if (acc) {
+    const r = B.head[1] * s;
+    acc.push([headC[0] - r, headC[1] - r], [headC[0] + r, headC[1] + r], shL, shR, hipL, hipR);
+    for (const A of arms.concat(legs)) acc.push(A.a, A.b);
+    for (const [Lg, sd] of [[legs[0], -1], [legs[1], 1]]) acc.push(add(Lg.b, dir(Lg.L[5] ?? (Lg.L[1] + sd * 28)), R(5.2)), [Lg.b[0], Lg.b[1] + R(3)]);
+    return '';
+  }
   const back = arms.filter(a => a.behind).map(armSVG).join('');
   const front = arms.filter(a => !a.behind).map(armSVG).join('');
   const backLegs = legs.map((l, i) => [l, i ? 1 : -1]).filter(([l]) => l.behind);
@@ -128,6 +135,16 @@ function poseSVG(pose, opts = {}) {
   const figs = pose.figs.map(f => figure(f, uid)).join('');
   const flip = opts.flip ? ' transform="translate(100 0) scale(-1 1)"' : '';
   return `<svg viewBox="0 0 100 133" xmlns="http://www.w3.org/2000/svg"${opts.size ? ` width="${opts.size[0]}" height="${opts.size[1]}"` : ''}><defs>${filt}</defs><g${flip}>${seat}${figs}</g></svg>`;
+}
+const boundsCache = new Map();
+function poseBounds(pose) {
+  if (!boundsCache.has(pose.id)) {
+    const acc = [];
+    pose.figs.forEach(f => figure(f, 'b', acc));
+    const xs = acc.map(p => p[0]), ys = acc.map(p => p[1]);
+    boundsCache.set(pose.id, { x0: Math.min(...xs), x1: Math.max(...xs), y0: Math.min(...ys), y1: Math.max(...ys) });
+  }
+  return boundsCache.get(pose.id);
 }
 const urlCache = new Map();
 function poseURL(pose) {
@@ -233,5 +250,5 @@ const POSES = [
 ];
 
 const CATS = [['all', 'All'], ['fav', '♥ Favourites'], ['women', 'Women'], ['men', 'Men'], ['couples', 'Couples'], ['friends', 'Friends'], ['sitting', 'Sitting'], ['selfie', 'Selfie'], ['fun', 'Fun']];
-window.SightlinePoses = { POSES, CATS, poseSVG, poseURL };
+window.SightlinePoses = { POSES, CATS, poseSVG, poseURL, poseBounds };
 })();
