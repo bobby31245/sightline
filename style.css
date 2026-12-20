@@ -165,6 +165,16 @@ input[type=range]::-moz-range-thumb { width: 26px; height: 26px; border-radius: 
 .edFoot { flex: none; height: 72px; padding: 0 16px; }
 .edFoot .icon { color: #c7c7cc; }
 
+/* ---------- labels, lines, level, ready */
+#boxLabel { position: absolute; left: 50%; top: 8px; transform: translateX(-50%); white-space: nowrap; background: rgba(28,28,30,.85); color: #fff; font-size: 12px; font-weight: 600; padding: 4px 10px; border-radius: 12px; pointer-events: none; }
+.ln { position: absolute; left: 0; top: 0; height: 0; border-top: 2px dashed rgba(255,214,10,.9); transform-origin: 0 0; pointer-events: none; }
+#level { position: absolute; left: 50%; top: 50%; width: 46%; height: 0; pointer-events: none; transition: transform .08s linear; }
+#level::before, #level::after { content: ""; position: absolute; top: -1px; height: 2px; width: calc(50% - 16px); background: var(--y); border-radius: 1px; box-shadow: 0 0 4px rgba(0,0,0,.4); }
+#level::before { left: 0; } #level::after { right: 0; }
+#level.ok::before, #level.ok::after { background: var(--g); }
+#readyChip { position: absolute; top: 12px; left: 50%; transform: translateX(-50%); background: rgba(28,28,30,.85); padding: 6px 12px; border-radius: 14px; font-size: 13px; font-weight: 600; white-space: nowrap; pointer-events: none; animation: fade .3s; }
+#readyChip b { color: var(--g); }
+
 /* ---------- live mode */
 #liveBtn { gap: 7px; color: var(--mute); }
 #liveBtn .dot { width: 8px; height: 8px; border-radius: 50%; background: #636366; }

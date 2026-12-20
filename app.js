@@ -90,6 +90,7 @@ async function startCamera(lens = 'wide') {
   let c = { ...base, facingMode: { ideal: 'environment' } };
   if (lens === 'ultra' && S.ultraId) c = { ...base, deviceId: { exact: S.ultraId } };
   else if (lens === 'wide' && S.wideId) c = { ...base, deviceId: { exact: S.wideId } };
+  else if (lens === 'tele' && S.teleId) c = { ...base, deviceId: { exact: S.teleId } };
   const stream = await navigator.mediaDevices.getUserMedia({ video: c, audio: false });
   S.stream = stream; S.lens = lens;
   video.srcObject = stream;
@@ -106,6 +107,8 @@ async function findLenses() {
   S.lensChecked = true;
   try {
     const devs = (await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === 'videoinput');
+    const tele = devs.find(d => /tele/i.test(d.label) && !/front/i.test(d.label));
+    if (tele) S.teleId = tele.deviceId;
     const ultra = devs.find(d => /ultra/i.test(d.label) && !/front/i.test(d.label));
     if (!ultra) return;
     const curId = S.stream?.getVideoTracks()[0]?.getSettings?.().deviceId;
@@ -310,7 +313,7 @@ function startTracker() {
 }
 function resetTracker() { S.trk = null; S.tgt = null; S.live.cands = []; }
 const motion = () => S.trk ? S.trk.total : [0, 0];
-const shifted = (R, t0, m = motion()) => ({ x: R.x + m[0] - t0[0], y: R.y + m[1] - t0[1], w: R.w, h: R.h });
+const shifted = (R, t0, m = motion()) => ({ ...R, x: R.x + m[0] - t0[0], y: R.y + m[1] - t0[1] });
 function pinTarget(R) { S.tgt = { rect: { ...R }, t0: motion().slice() }; S.target = { ...R }; }
 function track() {
   const k = S.trk; if (!k) return;
@@ -342,7 +345,9 @@ function track() {
   k.d = [lerp(k.d[0], nd[0], 0.6), lerp(k.d[1], nd[1], 0.6)]; // light smoothing kills jitter
   if (k.err0 == null) k.err0 = fb.e;
   const scx = S.vw / F.w0, scy = S.vh / F.h0;
+  const prev = k.total;
   k.total = [k.base[0] + k.d[0] * scx, k.base[1] + k.d[1] * scy];
+  S.speed = lerp(S.speed || 0, Math.hypot(k.total[0] - prev[0], k.total[1] - prev[1]) / S.vw, 0.3);
   // re-anchor when the view has drifted far or the match is getting poor
   if (Math.abs(k.d[0]) > F.w0 * 0.22 || Math.abs(k.d[1]) > F.h0 * 0.22 || fb.e > k.err0 * 1.9 + 4) reanchor();
 }
@@ -426,7 +431,7 @@ function analyze(px, w, h) {
   for (let i = 0; i < N; i++) { eN[i] = Math.min(1, ed[i] / ne); fN[i] = Math.min(1, ft[i] / nf); }
   const IE = integral(eN, w, h), IF = integral(fN, w, h), IA = integral(Ab, w, h), IB = integral(Bb, w, h);
   const meanE = rsum(IE, w, 0, 0, w, h) / N + 1e-6, meanF = rsum(IF, w, 0, 0, w, h) / N + 1e-6;
-  return { w, h, I, IX, IY, IL, IL2, total, meanD, IE, IF, IA, IB, meanE, meanF };
+  return { w, h, Lb, I, IX, IY, IL, IL2, total, meanD, IE, IF, IA, IB, meanE, meanF };
 }
 /**
  * Scores every candidate crop of aspect r (w/h) for composition.
@@ -571,6 +576,71 @@ function grabView(V, aw, ah) {
 }
 
 /* =========================================================
+   Describing a find: a short name, a tip, and its leading line
+   ========================================================= */
+function colourName(r, g, b) {
+  const mx = Math.max(r, g, b), mn = Math.min(r, g, b), l = (mx + mn) / 2, d = mx - mn;
+  if (d < 28) return l > 190 ? 'white' : l < 60 ? 'dark' : 'grey';
+  let hue;
+  if (mx === r) hue = ((g - b) / d + 6) % 6; else if (mx === g) hue = (b - r) / d + 2; else hue = (r - g) / d + 4;
+  hue *= 60;
+  if (l < 55) return 'dark';
+  return hue < 15 || hue >= 340 ? 'red' : hue < 40 ? (l < 120 ? 'brown' : 'orange') : hue < 66 ? 'yellow' : hue < 165 ? 'green' : hue < 195 ? 'teal' : hue < 255 ? 'blue' : hue < 295 ? 'purple' : 'pink';
+}
+function meanRGB(M, x, y, w, h) { // undo the L / red-green / yellow-blue split
+  const a = Math.max(1, w * h), W = M.w;
+  const L = rsum(M.IL, W, x, y, w, h) / a, A = rsum(M.IA, W, x, y, w, h) / a, B = rsum(M.IB, W, x, y, w, h) / a;
+  const r = L + 0.644 * A + 0.114 * B, g = r - A, bl = r - A / 2 - B;
+  return [clamp(r, 0, 255), clamp(g, 0, 255), clamp(bl, 0, 255), L];
+}
+function describe(M, b, kind) {
+  const W = M.w, H = M.h;
+  const x = clamp(Math.round(b.x), 0, W - 2), y = clamp(Math.round(b.y), 0, H - 2);
+  const cw = clamp(Math.round(b.w), 2, W - x), ch = clamp(Math.round(b.h), 2, H - y);
+  const [r, g, bl, L] = meanRGB(M, x, y, cw, ch);
+  const ix = Math.round(cw * 0.25), iy = Math.round(ch * 0.25);
+  const core = meanRGB(M, x + ix, y + iy, cw - 2 * ix, ch - 2 * iy);
+  const ox = Math.max(0, x - cw), oy = Math.max(0, y - ch), ow = Math.min(W, x + 2 * cw) - ox, oh = Math.min(H, y + 2 * ch) - oy;
+  const outL = (rsum(M.IL, W, ox, oy, ow, oh) - L * cw * ch) / Math.max(1, ow * oh - cw * ch);
+  const sd = Math.sqrt(Math.max(0, rsum(M.IL2, W, x, y, cw, ch) / (cw * ch) - L * L));
+  // dominant line (structure tensor over the crop)
+  const Lb = M.Lb; let jxx = 0, jyy = 0, jxy = 0, sx = 0, sy = 0, sw = 0;
+  for (let yy = y + 1; yy < y + ch - 1; yy++) for (let xx = x + 1; xx < x + cw - 1; xx++) {
+    const i = yy * W + xx, gx = Lb[i + 1] - Lb[i - 1], gy = Lb[i + W] - Lb[i - W], m2 = gx * gx + gy * gy;
+    jxx += gx * gx; jyy += gy * gy; jxy += gx * gy; sx += m2 * xx; sy += m2 * yy; sw += m2;
+  }
+  const coh = Math.sqrt((jxx - jyy) ** 2 + 4 * jxy * jxy) / (jxx + jyy + 1e-6);
+  let lineDeg = (0.5 * Math.atan2(2 * jxy, jxx - jyy) + Math.PI / 2) * 180 / Math.PI;
+  while (lineDeg > 90) lineDeg -= 180; while (lineDeg <= -90) lineDeg += 180;
+  const lineType = coh < 0.28 ? null : Math.abs(lineDeg) < 12 ? 'horizon' : Math.abs(lineDeg) > 75 ? 'vertical' : 'diagonal';
+  let line = null;
+  if (lineType === 'diagonal' && sw > 0) { // endpoints as fractions of the crop
+    const cx = (sx / sw - x) / cw, cy = (sy / sw - y) / ch, t = lineDeg * Math.PI / 180;
+    const dx = Math.cos(t), dy = Math.sin(t) * cw / ch, k = 0.42 / Math.max(Math.abs(dx), Math.abs(dy));
+    line = [clamp(cx - dx * k, 0.04, 0.96), clamp(cy - dy * k, 0.04, 0.96), clamp(cx + dx * k, 0.04, 0.96), clamp(cy + dy * k, 0.04, 0.96)];
+  }
+  const warm = r - bl > 38 && L > 95, golden = warm && L > 120;
+  const lit = L - outL > 16, moody = L < 70, windowed = L - outL > 28 && kind !== 'shot';
+  const sky = colourName(r, g, bl) === 'blue' && L > 110;
+  const green = g > r + 8 && g > bl + 8;
+  let name;
+  if (kind === 'detail') {
+    const ring = colourName(r, g, bl), cc = colourName(core[0], core[1], core[2]);
+    name = windowed ? 'bright opening' : ring === 'blue' && cc !== 'blue' ? `${cc} against the sky` : cc !== ring ? `${cc} on ${ring}` : `${cc} detail`;
+  } else {
+    const adj = golden ? 'golden' : lit ? 'lit' : moody ? 'moody' : sd > 62 ? 'bold' : sd < 25 ? 'soft' : '';
+    const noun = lineType === 'diagonal' ? 'diagonal edge' : lineType === 'horizon' ? 'horizon' : lineType === 'vertical' ? 'tall lines' : sky ? 'sky' : green ? 'greenery' : 'scene';
+    name = (adj ? adj + ' ' : '') + noun;
+  }
+  const light = golden ? 'beautiful light' : lit ? 'nice light on it' : moody ? 'low light' : null;
+  const how = kind === 'detail' ? (windowed ? 'frame it with the opening' : 'fill the frame with it')
+    : lineType === 'diagonal' ? 'let the edge lead in' : lineType === 'horizon' ? 'keep the horizon level'
+    : lineType === 'vertical' ? 'keep the lines straight' : 'hold still';
+  const tip = light ? `${light[0].toUpperCase() + light.slice(1)}, ${how}` : how[0].toUpperCase() + how.slice(1);
+  return { name, tip, line };
+}
+
+/* =========================================================
    Scan flow
    ========================================================= */
 async function scan() {
@@ -588,7 +658,7 @@ async function scan() {
   const img = grabView(V, aw, ah);
   const MA = analyze(img.data, aw, ah);
   const ideas = shotsFrom(MA, ratio(), 2).map(b => ({ ...b, kind: 'shot' })).concat(detailsFrom(MA, ratio(), 2).map(b => ({ ...b, kind: 'detail' }))).map(b => ({
-    x: V.x + b.x * V.w / aw, y: V.y + b.y * V.h / ah, w: b.w * V.w / aw, h: b.h * V.w / aw, kind: b.kind
+    x: V.x + b.x * V.w / aw, y: V.y + b.y * V.h / ah, w: b.w * V.w / aw, h: b.h * V.w / aw, kind: b.kind, ...describe(MA, b, b.kind)
   }));
   await sleep(Math.max(0, 950 - (performance.now() - t0)));
   vf.classList.remove('scanning'); scanBtn.classList.remove('busy');
@@ -599,6 +669,8 @@ async function scan() {
   setTarget(shifted(ideas[0], m0));
 }
 function setTarget(R) {
+  S.info = { name: R.name || (R.kind === 'detail' ? 'detail' : 'shot'), tip: R.tip || 'Hold still for best results', line: R.line || null, kind: R.kind };
+  $('#boxLabel').textContent = S.info.name;
   S.target = clampRect(R);
   S.aligned = false; S.follow = false;
   if (!S.trk) startTracker();
@@ -609,14 +681,14 @@ function setTarget(R) {
   const n = S.sug.list.length;
   $('#nextIdea').hidden = n < 2;
   $('#nextIdea').textContent = `Idea ${S.sug.idx + 1} of ${n} ›`;
-  if (S.sug.list[S.sug.idx].kind === 'detail' || S.target.w < S.view.w * 0.4) { setHint('A detail worth isolating. Zoom in on it.', 'y'); S.hintHold = performance.now() + 2200; return; }
+  if (S.info.kind === 'detail' || S.target.w < S.view.w * 0.4) { setHint(`${S.info.name[0].toUpperCase() + S.info.name.slice(1)}. Zoom in on it.`, 'y'); S.hintHold = performance.now() + 2200; return; }
   setHint('Size the frame. It locks when you let go.', 'y');
   S.hintHold = performance.now() + 2200;
 }
 function cancelSug(silent) {
   const had = !!S.sug;
   S.sug = null; S.target = null; S.tgt = null; S.aligned = false; S.follow = false;
-  box.hidden = true; cross.classList.remove('on'); shutter.classList.remove('ready');
+  box.hidden = true; cross.classList.remove('on'); shutter.classList.remove('ready'); $('#readyChip').hidden = true;
   scanBtn.classList.remove('x'); scanBtn.setAttribute('aria-label', 'Find a shot');
   $('#nextIdea').hidden = true;
   if (!silent) setHint(DEFAULT_HINT);
@@ -644,7 +716,7 @@ box.addEventListener('pointermove', e => {
   if (!drag) return;
   const dx = e.clientX - drag.x0, dy = e.clientY - drag.y0;
   if (!drag.moved && Math.hypot(dx, dy) < 7) return;
-  if (!drag.moved) { drag.moved = true; box.classList.add('dragging'); S.follow = false; S.aligned = false; cross.classList.remove('on'); box.classList.remove('locked'); }
+  if (!drag.moved) { drag.moved = true; box.classList.add('dragging'); S.follow = false; S.aligned = false; cross.classList.remove('on'); box.classList.remove('locked'); $('#readyChip').hidden = true; if (S.info) S.info.line = null; }
   const k = S.view.w / S.vfW, r = ratio(), T = { ...drag.T };
   if (drag.mode === 'move') { T.x += dx * k; T.y += dy * k; }
   else {
@@ -674,7 +746,8 @@ function lockOn() {
   if (S.aligned) return;
   S.aligned = true; S.follow = true;
   box.classList.add('locked'); cross.classList.add('on'); shutter.classList.add('ready');
-  setHint('Locked on. Hold steady and shoot.', 'g');
+  setHint(S.info ? S.info.tip : 'Locked on. Hold steady and shoot.', 'g');
+  const rc = $('#readyChip'); rc.firstChild.textContent = (S.info ? S.info.name : 'Locked') + ' · '; rc.hidden = false;
   try { navigator.vibrate && navigator.vibrate(12); } catch {}
 }
 
@@ -684,6 +757,14 @@ function drawBox() {
   const V = S.view, s = S.vfW / V.w, T = S.target;
   box.style.transform = `translate3d(${(T.x - V.x) * s}px, ${(T.y - V.y) * s}px, 0)`;
   box.style.width = T.w * s + 'px'; box.style.height = T.h * s + 'px';
+  drawLine($('#boxLine'), S.info && S.info.line, T.w * s, T.h * s);
+}
+function drawLine(el, ln, w, h) {
+  if (!ln) { if (!el.hidden) el.hidden = true; return; }
+  el.hidden = false;
+  const x1 = ln[0] * w, y1 = ln[1] * h, x2 = ln[2] * w, y2 = ln[3] * h;
+  el.style.width = Math.hypot(x2 - x1, y2 - y1) + 'px';
+  el.style.transform = `translate(${x1}px, ${y1}px) rotate(${Math.atan2(y2 - y1, x2 - x1)}rad)`;
 }
 function guide(now) {
   if (!S.target || drag || S.anim) return;
@@ -693,7 +774,7 @@ function guide(now) {
   if (S.aligned) {
     if (iou(V, clampRect(T)) < 0.55 || inside < 0.6) { // lost it (moved too far for the sensor)
       S.aligned = false; S.follow = false;
-      box.classList.remove('locked'); cross.classList.remove('on'); shutter.classList.remove('ready');
+      box.classList.remove('locked'); cross.classList.remove('on'); shutter.classList.remove('ready'); $('#readyChip').hidden = true;
       S.view = centered(baseSize().w / S.view.w);
     } else return;
   }
@@ -727,7 +808,7 @@ function loop(now) {
     S.view = { x: lerp(S.view.x, g.x, 0.35), y: lerp(S.view.y, g.y, 0.35), w: lerp(S.view.w, g.w, 0.35), h: lerp(S.view.h, g.h, 0.35) };
     S.zoom = baseSize().w / S.view.w;
   }
-  applyView(); drawBox(); guide(now); renderLive();
+  applyView(); drawBox(); guide(now); renderLive(); drawLevel();
   if ((S.frameNo & 7) === 0) buildZoomBar();
 }
 requestAnimationFrame(loop);
@@ -741,14 +822,15 @@ function lerpRect(a, b, t) { return { x: lerp(a.x, b.x, t), y: lerp(a.y, b.y, t)
 function liveAnalyze() {
   const L = S.live; L.last = performance.now();
   if (!S.trk) return;
+  if ((S.speed || 0) > 0.03) return; // too much movement for a sharp read; keep what we have
   const V = { ...S.view }, m = motion().slice();
   const aw = 160, ah = Math.round(aw / ratio());
   const M = analyze(grabView(V, aw, ah).data, aw, ah);
   const k = V.w / aw;
   const toS = b => ({ x: V.x + b.x * k, y: V.y + b.y * k, w: b.w * k, h: b.h * k });
   const found = [];
-  if (L.kinds.shot) shotsFrom(M, ratio(), 2, [0.38, 0.47, 0.56, 0.66]).forEach(b => found.push({ kind: 'shot', r: toS(b) }));
-  if (L.kinds.detail) detailsFrom(M, ratio(), 1).forEach(b => found.push({ kind: 'detail', r: toS(b) }));
+  if (L.kinds.shot) shotsFrom(M, ratio(), 2, [0.38, 0.47, 0.56, 0.66]).forEach(b => found.push({ kind: 'shot', r: toS(b), ...describe(M, b, 'shot') }));
+  if (L.kinds.detail) detailsFrom(M, ratio(), 1).forEach(b => found.push({ kind: 'detail', r: toS(b), ...describe(M, b, 'detail') }));
   if (!S.pose) for (const kind of ['solo', 'couple']) if (L.kinds[kind]) { const b = findSpot(M, kind); if (b) found.push({ kind, r: toS(b) }); }
   // match with what we already show, so suggestions settle instead of flickering
   for (const c of L.cands) c.hit = false;
@@ -758,7 +840,8 @@ function liveAnalyze() {
     if (best && bi > 0.3) {
       best.r = lerpRect(shifted(best.r, best.t0, m), f.r, 0.35); best.t0 = m;
       best.conf = Math.min(1, best.conf + 0.34); best.hit = true;
-    } else L.cands.push({ id: L.nextId++, kind: f.kind, r: f.r, t0: m, conf: 0.34, hit: true });
+      if (f.name) { best.name = f.name; best.tip = f.tip; best.line = f.line; }
+    } else L.cands.push({ id: L.nextId++, kind: f.kind, r: f.r, t0: m, conf: 0.34, hit: true, name: f.name, tip: f.tip, line: f.line });
   }
   for (const c of L.cands) if (!c.hit) c.conf -= 0.2;
   L.cands = L.cands.filter(c => c.conf > 0 && L.kinds[c.kind] && !(S.pose && (c.kind === 'solo' || c.kind === 'couple')));
@@ -782,6 +865,7 @@ function visibleShare(R, V) {
 function setShown(el, on) { if (el.hidden === on) el.hidden = !on; }
 function renderLive() {
   const L = S.live, on = L.on && !S.sug;
+  if (on && liveEl.hidden) L.since = performance.now();
   setShown(liveEl, on); if (!on) setShown(liveStatus, false);
   setShown($('#liveChips'), on); setShown(hintEl, !on);
   if (!on) return;
@@ -805,7 +889,7 @@ function renderLive() {
       el = document.createElement('button');
       el.dataset.id = c.id;
       if (c.kind === 'shot' || c.kind === 'detail') {
-        el.className = 'cand ' + c.kind; el.innerHTML = c.kind === 'shot' ? '<b>✦ Shot</b>' : '<b>◎ Detail</b>';
+        el.className = 'cand ' + c.kind; el.innerHTML = `<b></b><i class="ln" hidden></i>`;
         el.setAttribute('aria-label', c.kind === 'shot' ? 'Use this shot' : 'Use this detail');
       }
       else {
@@ -819,6 +903,11 @@ function renderLive() {
     el.style.transform = `translate3d(${x}px, ${y}px, 0)`;
     el.style.width = w + 'px'; el.style.height = h + 'px';
     el.style.opacity = clamp((c.conf - 0.45) / 0.45, 0.4, 1);
+    if (c.kind === 'shot' || c.kind === 'detail') {
+      const t = (c.kind === 'shot' ? '✦ ' : '◎ ') + (c.name || c.kind);
+      if (el.firstChild.textContent !== t) el.firstChild.textContent = t;
+      drawLine(el.lastChild, c.kind === 'shot' ? c.line : null, w, h);
+    }
     if (c.kind === 'solo' || c.kind === 'couple') {
       const pb = poseBoxFor(el.dataset.pose, 0, 0, w, h), img = el.firstChild;
       img.style.left = pb.x + 'px'; img.style.top = pb.y + 'px'; img.style.width = pb.w + 'px'; img.style.height = pb.h + 'px';
@@ -826,7 +915,8 @@ function renderLive() {
   }
   for (const el of [...liveEl.children]) if (!keep.has(el.dataset.id)) el.remove();
   const nS = shots.length, nD = details.length, nP = spots.length;
-  const txt = nS + nD + nP ? [nS ? `${nS} shot${nS > 1 ? 's' : ''}` : '', nD ? 'a detail' : '', nP ? `${nP} spot${nP > 1 ? 's' : ''}` : ''].filter(Boolean).join(' · ') + ' · tap one' : 'Live · looking…';
+  const since = performance.now() - (L.since || 0);
+  const txt = (S.speed || 0) > 0.02 ? 'Hold still for best results' : since < 1800 ? 'Let’s find the frame…' : 'Finding your shot…';
   const sp = liveStatus.lastChild; if (sp.textContent !== txt) sp.textContent = txt;
   setShown(liveStatus, !pick.length);
 }
@@ -836,8 +926,8 @@ liveEl.addEventListener('click', e => {
   const c = S.live.cands.find(c => String(c.id) === el.dataset.id); if (!c) return;
   const R = shifted(c.r, c.t0);
   if (c.kind === 'shot' || c.kind === 'detail') {
-    S.sug = { list: [{ ...R, kind: c.kind }], idx: 0, total0: motion().slice() };
-    setTarget(R);
+    S.sug = { list: [{ ...R, kind: c.kind, name: c.name, tip: c.tip, line: c.line }], idx: 0, total0: motion().slice() };
+    setTarget(S.sug.list[0]);
   } else {
     const V = S.view, s = S.vfW / V.w;
     const pb = poseBoxFor(el.dataset.pose, (R.x - V.x) * s, (R.y - V.y) * s, R.w * s, R.h * s);
@@ -864,6 +954,33 @@ $('#liveChips').onclick = e => {
   const k = b.dataset.k; S.live.kinds[k] = !S.live.kinds[k]; store.set('liveKinds', S.live.kinds);
   S.live.cands = S.live.cands.filter(c => S.live.kinds[c.kind]); syncLive();
 };
+
+/* ---------- level line: keeps the horizon straight using the phone's tilt sensor */
+const levelEl = $('#level');
+let motionAsked = false, tilt = null;
+function enableMotion() {
+  if (motionAsked) return; motionAsked = true;
+  const listen = () => addEventListener('devicemotion', e => {
+    const g = e.accelerationIncludingGravity;
+    if (!g || g.x == null || g.y == null) return;
+    if (Math.abs(g.z || 0) > 8.3) { tilt = null; return; } // phone lying flat
+    let a = Math.atan2(g.x, g.y) * 180 / Math.PI;
+    if (a > 90) a -= 180; if (a < -90) a += 180; // some browsers report the axes inverted
+    tilt = tilt == null ? a : lerp(tilt, a, 0.25);
+  });
+  try {
+    if (typeof DeviceMotionEvent !== 'undefined' && DeviceMotionEvent.requestPermission) DeviceMotionEvent.requestPermission().then(r => { if (r === 'granted') listen(); }).catch(() => {});
+    else listen();
+  } catch {}
+}
+function drawLevel() {
+  const on = tilt != null && S.grid && Math.abs(tilt) < 30;
+  setShown(levelEl, on); if (!on) return;
+  const level = Math.abs(tilt) < 1.2;
+  levelEl.classList.toggle('ok', level);
+  levelEl.style.transform = `translate(-50%, -50%) rotate(${level ? 0 : tilt}deg)`;
+}
+vf.addEventListener('pointerdown', enableMotion, { once: true });
 
 /* ---------- top bar */
 function syncTop() {
@@ -955,6 +1072,111 @@ if (store.get('pose', null)) setPose(store.get('pose', null));
 
 /* ---------- capture */
 let capturing = false;
+/* ---------- sharp capture
+   The live view zooms by cropping the camera stream, which runs at a lower resolution than a
+   photo. For a zoomed shot we ask the camera for the real thing first: the telephoto lens if
+   the phone has one, or the camera's own zoom, which crops the full sensor. Then we
+   measure where the new frame sits against the old one and cut out exactly the locked frame. */
+function grayOf(src, sx, sy, sw, sh, gw) {
+  const gh = Math.max(8, Math.round(gw * sh / sw)), c = mkCanvas(gw, gh), x = ctx2d(c, true);
+  x.imageSmoothingQuality = 'high'; x.drawImage(src, sx, sy, sw, sh, 0, 0, gw, gh);
+  const d = x.getImageData(0, 0, gw, gh).data, g = new Float32Array(gw * gh);
+  for (let i = 0; i < g.length; i++) g[i] = d[i * 4] * 0.3 + d[i * 4 + 1] * 0.59 + d[i * 4 + 2] * 0.11;
+  return { g: gradient(g, gw, gh), w: gw, h: gh };
+}
+// Where does frame B (the zoomed frame) sit inside frame A? B covers A's grid rect (x, y, A.w/s, ...).
+// Searches scales lo..hi, with B's centre within `rad` grid pixels of (ex, ey), coarse then fine.
+function locate(A, B, lo, hi, ex, ey, rad) {
+  const mean = G => { let m = 0; for (let i = 0; i < G.length; i++) m += G[i]; return m / G.length || 1; };
+  const mA = mean(A.g), mB = mean(B.g);
+  const cost = (s, ox, oy, st) => {
+    const bw = A.w / s, bh = bw * B.h / B.w, kx = B.w / bw, ky = B.h / bh;
+    if (ox < 0 || oy < 0 || ox + bw > A.w || oy + bh > A.h) return Infinity;
+    let e = 0, n = 0;
+    for (let y = 1; y < bh - 1; y += st) for (let x = 1; x < bw - 1; x += st) {
+      e += Math.abs(A.g[((oy + y) | 0) * A.w + ((ox + x) | 0)] / mA - B.g[((y * ky) | 0) * B.w + ((x * kx) | 0)] / mB); n++;
+    }
+    return n > 40 ? e / n : Infinity;
+  };
+  let best = { err: Infinity };
+  const f = Math.pow(hi / lo, 1 / 30);
+  for (let s = lo; s <= hi * 1.0001; s *= f) {
+    const bw = A.w / s, bh = bw * B.h / B.w;
+    for (let cy = ey - rad; cy <= ey + rad; cy += 2) for (let cx = ex - rad; cx <= ex + rad; cx += 2) {
+      const e = cost(s, cx - bw / 2, cy - bh / 2, 2);
+      if (e < best.err) best = { s, x: cx - bw / 2, y: cy - bh / 2, err: e };
+    }
+  }
+  if (!isFinite(best.err)) return best;
+  for (let it = 0; it < 2; it++) { // refine: half-pixel offsets, finer scales
+    const b0 = best;
+    for (let ds = -2; ds <= 2; ds++) for (let dy = -1.5; dy <= 1.5; dy += 0.5) for (let dx = -1.5; dx <= 1.5; dx += 0.5) {
+      const sc = b0.s * Math.pow(f, ds / 3), bw0 = A.w / b0.s, bw = A.w / sc;
+      const ox = b0.x + bw0 / 2 - bw / 2 + dx, oy = b0.y + (bw0 - bw) * B.h / B.w / 2 + dy;
+      const e = cost(sc, ox, oy, 1);
+      if (e < best.err || (ds === 0 && dx === 0 && dy === 0)) { if (e <= best.err) best = { s: sc, x: ox, y: oy, err: e }; }
+    }
+  }
+  return best;
+}
+const nextVideoFrame = () => new Promise(r => video.requestVideoFrameCallback ? video.requestVideoFrameCallback(() => r()) : setTimeout(r, 40));
+async function settle(ms) { const t = performance.now() + ms; while (performance.now() < t) await nextVideoFrame(); }
+async function sharpCapture(V) {
+  const zoom = baseSize().w / V.w; // how far the live view is cropped
+  if (zoom < 1.5 || S.lens === 'ultra') return null;
+  const track = S.stream?.getVideoTracks()[0];
+  const caps = track?.getCapabilities?.() || {};
+  const hw = caps.zoom && caps.zoom.max > 1.2 ? caps.zoom : null;
+  const useTele = !hw && S.teleId && zoom >= 1.9;
+  if (!hw && !useTele) return null;
+  const old = { vw: S.vw, vh: S.vh };
+  let want = 1, lo, hi;
+  if (hw) { // hardware zoom crops the centre, so it must still contain the frame we want
+    const dx = Math.abs(V.x + V.w / 2 - old.vw / 2) + V.w / 2, dy = Math.abs(V.y + V.h / 2 - old.vh / 2) + V.h / 2;
+    want = Math.min(zoom * 0.9, old.vw / (2 * dx) * 0.96, old.vh / (2 * dy) * 0.96, hw.max);
+    if (want < 1.3) return null;
+    lo = want * 0.75; hi = want * 1.3;
+  } else { lo = 1.7; hi = 6.5; } // we don't know this phone's telephoto: 2×, 3×, 4× and 5× all exist
+  // A: what the camera sees now, the part that can contain the new frame (gradient image)
+  const span = 1 / lo * 1.12, Aw = Math.min(old.vw, old.vw * span), Ah = Math.min(old.vh, old.vh * span);
+  const Ax = (old.vw - Aw) / 2, Ay = (old.vh - Ah) / 2, gw = 150, A = grayOf(video, Ax, Ay, Aw, Ah, gw), aScale = gw / Aw;
+  try {
+    if (hw) await track.applyConstraints({ advanced: [{ zoom: want }] });
+    else { $('#busy').hidden = false; await startCamera('tele'); }
+    await settle(hw ? 450 : 700);
+    const B = grayOf(video, 0, 0, video.videoWidth, video.videoHeight, 64);
+    const sA = s => s * Aw / old.vw; // a zoom of s over the whole frame, as a scale inside A
+    const r = locate(A, B, sA(lo), sA(hi), A.w / 2, A.h / 2, Math.round(A.w * 0.12 * (hw ? 0.5 : 1)));
+    if (!(r.err < 0.75)) return null; // true matches score ≤ 0.67 in tests, wrong ones ≥ 0.8
+    const bx = Ax + r.x / aScale, by = Ay + r.y / aScale, bW = (A.w / r.s) / aScale; // in old pixels
+    const k = video.videoWidth / bW; // new pixels per old pixel
+    let cx = (V.x - bx) * k, cy = (V.y - by) * k;
+    const cw = V.w * k, ch = V.h * k;
+    if (cw <= V.w * 1.15 || cx < -cw * 0.03 || cy < -ch * 0.03 || cx + cw > video.videoWidth * 1.03 || cy + ch > video.videoHeight * 1.03) return null;
+    cx = clamp(cx, 0, video.videoWidth - cw); cy = clamp(cy, 0, video.videoHeight - ch);
+    const c = mkCanvas(Math.min(cw, video.videoWidth), Math.min(ch, video.videoHeight)), x = ctx2d(c);
+    x.imageSmoothingQuality = 'high';
+    x.drawImage(video, cx, cy, c.width, c.height, 0, 0, c.width, c.height);
+    return { c, gain: k, zoomReal: r.s * old.vw / Aw };
+  } catch { return null; }
+  finally {
+    try { if (hw) await track.applyConstraints({ advanced: [{ zoom: hw.min || 1 }] }); else if (useTele) await startCamera('wide'); } catch {}
+    $('#busy').hidden = true;
+  }
+}
+// gentle sharpening for frames we had to enlarge
+function sharpen(c, amt) {
+  const w = c.width, h = c.height, x = ctx2d(c, true), im = x.getImageData(0, 0, w, h), d = im.data, o = new Uint8ClampedArray(d);
+  for (let y = 1; y < h - 1; y++) for (let X = 1; X < w - 1; X++) {
+    const i = (y * w + X) * 4;
+    for (let k = 0; k < 3; k++) {
+      const v = o[i + k], blur = (o[i + k - 4] + o[i + k + 4] + o[i + k - w * 4] + o[i + k + w * 4]) / 4;
+      d[i + k] = v + (v - blur) * amt;
+    }
+  }
+  x.putImageData(im, 0, 0);
+}
+
 shutter.onclick = async () => {
   if (!S.vw || capturing) return;
   capturing = true;
@@ -963,17 +1185,25 @@ shutter.onclick = async () => {
   $('#count').textContent = '';
   const f = $('#flash'); f.classList.remove('go'); void f.offsetWidth; f.classList.add('go');
   const V = clampRect(S.view);
+  const zoomLbl = fmtZoom(shownZoom()), infoName = S.aligned && S.info ? S.info.name : '';
+  // the plain crop first, so there is always a photo even if the lens switch fails
   let w = V.w, h = V.h;
   const minLong = 1600, long = Math.max(w, h);
   const up = long < minLong ? minLong / long : 1;
-  const c = mkCanvas(w * up, h * up), x = ctx2d(c);
+  let c = mkCanvas(w * up, h * up), x = ctx2d(c);
   x.imageSmoothingQuality = 'high';
   x.drawImage(video, V.x, V.y, V.w, V.h, 0, 0, c.width, c.height);
+  const sharp = await sharpCapture(V);
+  if (sharp) {
+    const L2 = Math.max(sharp.c.width, sharp.c.height), u2 = L2 < minLong ? minLong / L2 : 1;
+    if (u2 > 1) { const c2 = mkCanvas(sharp.c.width * u2, sharp.c.height * u2), x2 = ctx2d(c2); x2.imageSmoothingQuality = 'high'; x2.drawImage(sharp.c, 0, 0, c2.width, c2.height); c = c2; }
+    else c = sharp.c;
+  } else if (up > 1.4 && c.width * c.height < 6e6) sharpen(c, Math.min(0.8, (up - 1) * 0.35));
   await sleep(180);
   cancelSug(true); setHint(DEFAULT_HINT);
   S.zoom = 1; S.anim = null; S.view = centered(1);
   capturing = false;
-  openEditor(c, { from: 'camera' });
+  openEditor(c, { from: 'camera', zoom: zoomLbl, name: infoName, when: Date.now() });
 };
 
 /* =========================================================
@@ -996,7 +1226,7 @@ const ADJ = [
   ['saturation', 'Saturation'], ['warmth', 'Warmth'], ['tint', 'Tint'], ['fade', 'Fade']
 ];
 const FX = [['grain', 'Grain'], ['vignette', 'Vignette'], ['glow', 'Glow'], ['leak', 'Light leak']];
-const FRAMES = [['none', 'None'], ['thin', 'Border'], ['instant', 'Instant'], ['black', 'Black'], ['matte', 'Matte'], ['date', 'Date']];
+const FRAMES = [['none', 'None'], ['caption', 'Caption'], ['thin', 'Border'], ['instant', 'Instant'], ['black', 'Black'], ['matte', 'Matte'], ['date', 'Date']];
 const ASPECTS = [['fit', 'Original', 0], ['1:1', '1:1', 1], ['4:5', '4:5', 4 / 5], ['9:16', '9:16', 9 / 16], ['16:9', '16:9', 16 / 9]];
 const UNSIGNED = new Set(['fade', 'grain', 'vignette', 'glow', 'leak', 'strength']);
 
@@ -1171,9 +1401,20 @@ function composeFrame(img, frame) {
   if (frame === 'instant') { const p = w * 0.055; pad = [p, p, w * 0.22, p]; bg = '#fbfaf6'; }
   if (frame === 'black') { const p = m * 0.045; pad = [p, p, p, p]; bg = '#000000'; }
   if (frame === 'matte') { const p = m * 0.09; pad = [p, p, p, p]; bg = '#ebe7df'; }
+  if (frame === 'caption') { const p = w * 0.035; pad = [p, p, w * 0.12, p]; bg = '#ffffff'; }
   const c = mkCanvas(w + pad[1] + pad[3], h + pad[0] + pad[2]), x = ctx2d(c);
   if (bg) { x.fillStyle = bg; x.fillRect(0, 0, c.width, c.height); }
   x.drawImage(img, Math.round(pad[3]), Math.round(pad[0]));
+  if (frame === 'caption') {
+    const cx = c.width / 2, top = pad[0] + h + w * 0.042;
+    x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillStyle = '#1c1c1e';
+    x.font = `600 ${Math.max(9, w * 0.024)}px -apple-system, "Helvetica Neue", Arial, sans-serif`;
+    x.fillText(ED.meta.title || 'Shot with Sightline', cx, top);
+    x.fillStyle = '#8e8e93'; x.font = `${Math.max(8, w * 0.018)}px -apple-system, "Helvetica Neue", Arial, sans-serif`;
+    const d = ED.meta.when ? new Date(ED.meta.when) : new Date();
+    const when = d.toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' }) + '  ' + d.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });
+    x.fillText([ED.meta.zoom, ED.meta.name, when].filter(Boolean).join('  ·  '), cx, top + w * 0.034);
+  }
   if (frame === 'date') {
     const fs = Math.max(10, m * 0.052);
     x.font = `bold ${fs}px "Courier New", Courier, monospace`;
@@ -1529,7 +1770,7 @@ async function openCamera() {
       : 'Couldn’t start the camera on this device. You can still choose a photo.';
   }
 }
-$('#startBtn').onclick = openCamera;
+$('#startBtn').onclick = () => { enableMotion(); openCamera(); };
 
 const isStandalone = matchMedia('(display-mode: standalone)').matches || navigator.standalone;
 const isIOS = /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
@@ -1543,5 +1784,5 @@ if ('serviceWorker' in navigator && location.protocol === 'https:') {
 }
 
 // test hook
-window.__sightline = { S, ED, findShots, analyze, shotsFrom, detailsFrom, findSpot };
+window.__sightline = { locate, grayOf,  S, ED, findShots, analyze, shotsFrom, detailsFrom, findSpot };
 }
