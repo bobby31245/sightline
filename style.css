@@ -249,3 +249,12 @@ input[type=range]::-moz-range-thumb { width: 26px; height: 26px; border-radius: 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
 }
+
+/* ---------- pose ideas for a tapped spot */
+#poseIdeas { position: absolute; left: 8px; right: 8px; bottom: 52px; display: flex; gap: 6px; align-items: center; overflow-x: auto; padding: 6px; background: rgba(20,20,22,.78); border-radius: 14px; -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px); scrollbar-width: none; z-index: 6; }
+#poseIdeas::-webkit-scrollbar { display: none; }
+#poseIdeas span { flex: none; font-size: 11px; font-weight: 600; color: #aeaeb2; writing-mode: vertical-rl; transform: rotate(180deg); }
+#poseIdeas button { flex: none; width: 46px; height: 61px; padding: 0; border-radius: 9px; background: rgba(255,255,255,.1); border: 2px solid transparent; }
+#poseIdeas button.on { border-color: var(--y); }
+#poseIdeas button img { width: 100%; height: 100%; object-fit: contain; }
+#poseIdeas button.x { width: 30px; height: 30px; border-radius: 50%; color: #fff; font-size: 13px; }

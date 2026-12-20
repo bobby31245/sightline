@@ -562,6 +562,152 @@ function findSpot(M, kind) {
   }
   return best && best.score > 0.22 ? best : null;
 }
+/* ---------- things to lean on or sit on
+   Long straight edges are where people lean and sit: a wall's edge or a pillar (vertical, reaching
+   the ground), a ledge, bench or step (horizontal, low), a railing (horizontal, around waist height). */
+function longestRun(n, on, maxGap = 3) {
+  let best = null, s = -1, last = -1;
+  for (let i = 0; i <= n; i++) {
+    if (i < n && on(i)) { if (s < 0) s = i; last = i; continue; }
+    if (s >= 0 && (i === n || i - last > maxGap)) { if (!best || last - s > best[1] - best[0]) best = [s, last]; s = -1; }
+  }
+  return best;
+}
+function findProps(M) {
+  const { w, h, Lb, IE, meanE } = M;
+  const N = w * h, mag = new Float32Array(N), nrm = new Float32Array(N); let sum = 0;
+  for (let y = 1; y < h - 1; y++) for (let x = 1; x < w - 1; x++) {
+    const i = y * w + x, gx = Lb[i + 1] - Lb[i - 1], gy = Lb[i + w] - Lb[i - w];
+    mag[i] = Math.abs(gx) + Math.abs(gy); sum += mag[i];
+    let t = Math.atan2(gy, gx) * 180 / Math.PI; if (t < 0) t += 180; nrm[i] = t % 180; // edge normal, 0..180
+  }
+  const T = Math.max(9, 1.8 * sum / N);
+  // Hough transform, each pixel voting only along its own orientation
+  const TB = 90, R0 = Math.ceil(Math.hypot(w, h)), RB = 2 * R0 + 1, acc = new Float32Array(TB * RB);
+  const cs = [], sn = []; for (let k = 0; k < TB; k++) { const t = (k * 2 + 1) * Math.PI / 180; cs.push(Math.cos(t)); sn.push(Math.sin(t)); }
+  for (let y = 2; y < h - 2; y++) for (let x = 2; x < w - 2; x++) {
+    const i = y * w + x; if (mag[i] < T) continue;
+    const k0 = Math.floor(nrm[i] / 2);
+    for (let d = -1; d <= 1; d++) { const k = (k0 + d + TB) % TB; acc[k * RB + Math.round(x * cs[k] + y * sn[k]) + R0] += 1; }
+  }
+  const peaks = [];
+  for (let k = 0; k < TB; k++) {
+    const deg = k * 2 + 1, vert = deg < 12 || deg > 168, horiz = deg > 45 && deg < 135;
+    if (!vert && !horiz) continue;
+    for (let r = 1; r < RB - 1; r++) {
+      const v = acc[k * RB + r]; if (v < Math.min(w, h) * 0.22) continue;
+      let top = true;
+      for (let dk = -2; dk <= 2 && top; dk++) for (let dr = -3; dr <= 3; dr++) { const kk = (k + dk + TB) % TB; if ((dk || dr) && acc[kk * RB + r + dr] > v) { top = false; break; } }
+      if (top) peaks.push({ k, r: r - R0, v, vert });
+    }
+  }
+  peaks.sort((a, b) => b.v - a.v);
+  const flat = peaks.filter(p => !p.vert && Math.abs(p.k * 2 + 1 - 90) < 10);
+  const striped = flat.length >= 5 && flat[4].v > flat[0].v * 0.45; // water, stripes: lots of near-equal parallels
+  const edgeAt = (x, y, deg) => {
+    for (let d = -1; d <= 1; d++) for (let e = -1; e <= 1; e++) {
+      const xx = x + e, yy = y + d; if (xx < 1 || yy < 1 || xx >= w - 1 || yy >= h - 1) continue;
+      const i = yy * w + xx; if (mag[i] < T) continue;
+      const dd = Math.abs(nrm[i] - deg); if (Math.min(dd, 180 - dd) < 12) return true;
+    }
+    return false;
+  };
+  const band = (x, y, bw, bh) => { x = clamp(Math.round(x), 0, w - 2); y = clamp(Math.round(y), 0, h - 2); bw = clamp(Math.round(bw), 1, w - x); bh = clamp(Math.round(bh), 1, h - y); return rsum(IE, w, x, y, bw, bh) / (bw * bh) / meanE; };
+  const out = [];
+  for (const pk of peaks.slice(0, 16)) {
+    const deg = pk.k * 2 + 1, c = cs[pk.k], sN = sn[pk.k];
+    if (pk.vert) {
+      const xAt = y => (pk.r - y * sN) / c;
+      const run = longestRun(h, y => { const x = Math.round(xAt(y)); return x > 0 && x < w - 1 && edgeAt(x, y, deg); }, 4);
+      if (!run) continue;
+      const len = (run[1] - run[0]) / h; if (len < 0.28 || run[1] < h * 0.42) continue;
+      const x = xAt((run[0] + run[1]) / 2); if (x < w * 0.08 || x > w * 0.92) continue;
+      const sw = w * 0.12, L = run[1] - run[0];
+      const eL = x - sw > 0 ? band(x - sw - 3, run[0], sw, L) : 9, eR = x + sw < w ? band(x + 4, run[0], sw, L) : 9;
+      if (Math.min(eL, eR) > 1.2) continue; // no smooth surface either side: foliage, water…
+      if (out.some(o => o.type === 'wall' && Math.abs(o.x - x) < w * 0.08)) continue;
+      out.push({ type: 'wall', x, y0: run[0], y1: run[1], side: eL < eR ? 'r' : 'l', score: len * (1.2 - 0.3 * Math.min(eL, eR)) });
+    } else {
+      const yAt = x => (pk.r - x * c) / sN;
+      const run = longestRun(w, x => { const y = Math.round(yAt(x)); return y > 0 && y < h - 1 && edgeAt(x, y, deg); }, 4);
+      if (!run) continue;
+      const len = (run[1] - run[0]) / w; if (len < 0.3 || (striped && Math.abs(deg - 90) < 10)) continue;
+      const xm = (run[0] + run[1]) / 2, ym = yAt(xm); if (ym < h * 0.38 || ym > h * 0.94) continue;
+      let m1 = 0, m2 = 0, n = 0; // a built edge has steady contrast; a wave crest or a shadow flickers
+      for (let x = run[0]; x <= run[1]; x++) { const y = Math.round(yAt(x)); if (y < 1 || y >= h - 1) continue; const v = Math.max(mag[(y - 1) * w + x], mag[y * w + x], mag[(y + 1) * w + x]); m1 += v; m2 += v * v; n++; }
+      const cv = n ? Math.sqrt(Math.max(0, m2 / n - (m1 / n) ** 2)) / (m1 / n) : 9;
+      if (cv > 0.62) continue;
+      const bw = run[1] - run[0], bh = h * 0.07;
+      const above = band(run[0], Math.min(yAt(run[0]), yAt(run[1])) - bh - 3, bw, bh), below = band(run[0], Math.max(yAt(run[0]), yAt(run[1])) + 4, bw, bh);
+      if (Math.min(above, below) > 0.95) continue; // texture on both sides (waves, grass): not a ledge
+      const [r, g, b2, Lm] = meanRGB(M, run[0], Math.max(0, ym - h * 0.12), bw, Math.round(h * 0.1));
+      if (colourName(r, g, b2) === 'blue' && Lm > 110 && ym < h * 0.7 && Math.abs(deg - 90) < 6) continue; // the horizon
+      if (out.some(o => o.type !== 'wall' && Math.abs(o.yAt(xm) - ym) < h * 0.05)) continue;
+      out.push({ type: ym > h * 0.64 ? 'ledge' : 'rail', y: ym, yAt, x0: run[0], x1: run[1], score: len * (1.2 - 0.3 * Math.min(above, below)) });
+    }
+  }
+  // perspective: slanted lines (ledges, wall bases, rails) meet at the horizon
+  const slants = peaks.slice(0, 16).filter(p => !p.vert && Math.abs(p.k * 2 + 1 - 90) > 8);
+  const ys = [];
+  for (let i = 0; i < slants.length; i++) for (let j = i + 1; j < slants.length; j++) {
+    const a = slants[i], b = slants[j], ca = cs[a.k], sa = sn[a.k], cb = cs[b.k], sb = sn[b.k], det = ca * sb - sa * cb;
+    if (Math.abs(det) < 0.08 || Math.sign(ca * sa) === Math.sign(cb * sb)) continue; // need lines leaning opposite ways
+    const vx = (a.r * sb - b.r * sa) / det, vy = (ca * b.r - cb * a.r) / det;
+    if (vx > -w * 0.5 && vx < w * 1.5 && vy > h * 0.1 && vy < h * 0.75) ys.push(vy);
+  }
+  ys.sort((a, b) => a - b);
+  const horizon = ys.length ? ys[ys.length >> 1] : null;
+  const res = out.sort((a, b) => b.score - a.score).slice(0, 4);
+  res.horizon = horizon;
+  return res;
+}
+// a pose for a prop, and where its image goes (analysis pixels). null if it doesn't fit.
+function placeOnProp(M, pr, id, horizon) {
+  const pose = POSES.find(p => p.id === id), b = poseBounds(pose), W = M.w, H = M.h;
+  const figU = b.y1 - b.y0; // figure height in pose units (of 133)
+  let Hp, x, y, flip = false;
+  const hz = horizon ?? H * 0.45; // eye level: a standing person's head sits about on it
+  if (pr.type === 'wall') {
+    const ground = Math.min(H, Math.max(pr.y1 + H * 0.02, H * 0.8));
+    const persp = (ground - hz) * 1.08; // standing height in pixels at this depth
+    Hp = Math.min(persp > H * 0.2 ? persp : (pr.y1 - pr.y0) * 1.05, ground - H * 0.05, H * 0.8) * 133 / figU;
+    y = ground - b.y1 / 133 * Hp;
+    flip = pr.side === 'r';
+    const Wp = Hp * 100 / 133, wallU = flip ? 100 - pose.wall : pose.wall;
+    x = pr.x - wallU / 100 * Wp;
+  } else {
+    const at = pr.type === 'ledge' ? pose.seat[2] : pose.rail[0];
+    const mid = pr.type === 'ledge' ? (pose.seat[0] + pose.seat[1]) / 2 : (b.x0 + b.x1) / 2;
+    let cx = (pr.x0 + pr.x1) / 2;
+    for (let it = 0; it < 3; it++) { // size depends on where on a slanted ledge they sit, and back
+      const py = pr.yAt ? pr.yAt(cx) : pr.y;
+      const roomUp = (py - H * 0.04) * 133 / (at - b.y0), roomDown = (H * 0.995 - py) * 133 / Math.max(1, b.y1 - at);
+      // how tall a person is at this depth: a seat is ~1.1 m below eye level, a railing ~0.6 m
+      const persp = (py - hz) * (pr.type === 'ledge' ? 1.27 : 2.83) * 133 / figU;
+      Hp = Math.min(roomUp, pr.type === 'rail' ? roomDown : 1e9, H * (pr.type === 'ledge' ? 0.66 : 0.82) * 133 / figU, py - hz > H * 0.03 ? persp : 1e9);
+      const half = (b.x1 - b.x0) / 200 * Hp * 100 / 133, c0 = (pr.x0 + pr.x1) / 2;
+      cx = [W / 3, W * 2 / 3].sort((p, q) => Math.abs(p - c0) - Math.abs(q - c0))[0];
+      cx = pr.x1 - pr.x0 > 2 * half * 1.2 ? clamp(cx, pr.x0 + half * 1.2, pr.x1 - half * 1.2) : c0;
+      y = py - at / 133 * Hp;
+    }
+    x = cx - mid / 100 * Hp * 100 / 133;
+  }
+  const Wp = Hp * 100 / 133;
+  const fx0 = x + (flip ? 100 - b.x1 : b.x0) / 100 * Wp, fx1 = x + (flip ? 100 - b.x0 : b.x1) / 100 * Wp;
+  if (figU / 133 * Hp < H * 0.28 || fx0 < -W * 0.02 || fx1 > W * 1.02 || y + b.y0 / 133 * Hp < -H * 0.02) return null;
+  return { x, y, w: Wp, h: Hp, flip };
+}
+const PROP_POSE = { wall: { f: 'w-shoulder', m: 'm-shoulder', c: 'c-wall' }, ledge: { f: 'w-sit', m: 'm-ledge', c: 'c-ledge' }, rail: { f: 'w-railback', m: 'm-railback', c: 'c-railback' } };
+const PROP_LABEL = { wall: 'Lean on the wall', ledge: 'Sit on the ledge', rail: 'Lean on the rail' };
+function propPoseId(type, kind) {
+  const last = store.get('pose', null), p = last && POSES.find(p => p.id === last);
+  const n = kind === 'solo' ? 1 : 2;
+  if (p && p.fit === type && p.figs.length === n) return p.id; // keep the user's pick when it suits
+  if (kind === 'couple') return PROP_POSE[type].c;
+  const g = p && p.figs.length === 1 ? p.figs[0].g : 'f';
+  return PROP_POSE[type][g === 'm' ? 'm' : 'f'];
+}
+
 /** Grabs the on-screen part of the camera frame at analysis size. */
 const gv = { a: mkCanvas(2, 2), b: mkCanvas(2, 2) };
 function grabView(V, aw, ah) {
@@ -831,17 +977,32 @@ function liveAnalyze() {
   const found = [];
   if (L.kinds.shot) shotsFrom(M, ratio(), 2, [0.38, 0.47, 0.56, 0.66]).forEach(b => found.push({ kind: 'shot', r: toS(b), ...describe(M, b, 'shot') }));
   if (L.kinds.detail) detailsFrom(M, ratio(), 1).forEach(b => found.push({ kind: 'detail', r: toS(b), ...describe(M, b, 'detail') }));
-  if (!S.pose) for (const kind of ['solo', 'couple']) if (L.kinds[kind]) { const b = findSpot(M, kind); if (b) found.push({ kind, r: toS(b) }); }
+  if (!S.pose) {
+    const props = (L.kinds.solo || L.kinds.couple) ? findProps(M) : [];
+    let used = null;
+    for (const kind of ['solo', 'couple']) {
+      if (!L.kinds[kind]) continue;
+      let got = null;
+      for (const pr of props) { // scenery first: something to lean on or sit on
+        if (pr === used) continue;
+        const id = propPoseId(pr.type, kind), bx = placeOnProp(M, pr, id, props.horizon);
+        if (bx) { got = { kind, r: toS(bx), poseId: id, flip: bx.flip, prop: pr.type, pa: { pr, w: M.w, h: M.h, hz: props.horizon, bx } }; used = pr; break; }
+      }
+      if (!got) { const b = findSpot(M, kind); if (b) got = { kind, r: toS(b) }; }
+      if (got) found.push(got);
+    }
+  }
   // match with what we already show, so suggestions settle instead of flickering
   for (const c of L.cands) c.hit = false;
   for (const f of found) {
     let best = null, bi = 0;
     for (const c of L.cands) if (c.kind === f.kind && !c.hit) { const v = iou(shifted(c.r, c.t0, m), f.r); if (v > bi) { bi = v; best = c; } }
-    if (best && bi > 0.3) {
+    if (best && bi > 0.3 && best.prop === f.prop && best.poseId === f.poseId) {
       best.r = lerpRect(shifted(best.r, best.t0, m), f.r, 0.35); best.t0 = m;
       best.conf = Math.min(1, best.conf + 0.34); best.hit = true;
       if (f.name) { best.name = f.name; best.tip = f.tip; best.line = f.line; }
-    } else L.cands.push({ id: L.nextId++, kind: f.kind, r: f.r, t0: m, conf: 0.34, hit: true, name: f.name, tip: f.tip, line: f.line });
+      if (f.pa) best.pa = f.pa;
+    } else L.cands.push({ id: L.nextId++, kind: f.kind, r: f.r, t0: m, conf: 0.34, hit: true, name: f.name, tip: f.tip, line: f.line, poseId: f.poseId, flip: f.flip, prop: f.prop, pa: f.pa });
   }
   for (const c of L.cands) if (!c.hit) c.conf -= 0.2;
   L.cands = L.cands.filter(c => c.conf > 0 && L.kinds[c.kind] && !(S.pose && (c.kind === 'solo' || c.kind === 'couple')));
@@ -893,9 +1054,9 @@ function renderLive() {
         el.setAttribute('aria-label', c.kind === 'shot' ? 'Use this shot' : 'Use this detail');
       }
       else {
-        const id = spotPoseId(c.kind); el.dataset.pose = id;
-        el.className = 'spot';
-        el.innerHTML = `<img src="${poseURL(POSES.find(p => p.id === id))}" alt=""><b>${c.kind === 'solo' ? 'Solo spot' : 'Couple spot'}</b>`;
+        const id = c.poseId || spotPoseId(c.kind); el.dataset.pose = id;
+        el.className = 'spot' + (c.prop ? ' prop' : '');
+        el.innerHTML = `<img src="${poseURL(POSES.find(p => p.id === id))}" alt=""${c.flip ? ' style="transform:scaleX(-1)"' : ''}><b>${c.prop ? PROP_LABEL[c.prop] : c.kind === 'solo' ? 'Solo spot' : 'Couple spot'}</b>`;
         el.setAttribute('aria-label', c.kind === 'solo' ? 'Place one person here' : 'Place a couple here');
       }
       liveEl.appendChild(el);
@@ -909,7 +1070,7 @@ function renderLive() {
       drawLine(el.lastChild, c.kind === 'shot' ? c.line : null, w, h);
     }
     if (c.kind === 'solo' || c.kind === 'couple') {
-      const pb = poseBoxFor(el.dataset.pose, 0, 0, w, h), img = el.firstChild;
+      const pb = c.prop ? { x: 0, y: 0, w, h } : poseBoxFor(el.dataset.pose, 0, 0, w, h), img = el.firstChild;
       img.style.left = pb.x + 'px'; img.style.top = pb.y + 'px'; img.style.width = pb.w + 'px'; img.style.height = pb.h + 'px';
     }
   }
@@ -930,13 +1091,18 @@ liveEl.addEventListener('click', e => {
     setTarget(S.sug.list[0]);
   } else {
     const V = S.view, s = S.vfW / V.w;
-    const pb = poseBoxFor(el.dataset.pose, (R.x - V.x) * s, (R.y - V.y) * s, R.w * s, R.h * s);
+    const pb = c.prop ? { x: (R.x - V.x) * s, y: (R.y - V.y) * s, w: R.w * s, h: R.h * s } : poseBoxFor(el.dataset.pose, (R.x - V.x) * s, (R.y - V.y) * s, R.w * s, R.h * s);
     setPose(el.dataset.pose);
+    S.pose.flip = !!c.flip;
+    // remember the spot, so other poses can be tried in exactly the same place
+    S.poseCtx = { kind: c.kind, prop: c.prop, pa: c.pa, box: pb, flip: !!c.flip };
+    showPoseIdeas();
     S.pose.x = (pb.x + pb.w / 2) / S.vfW; S.pose.y = (pb.y + pb.h / 2) / S.vfH; S.pose.h = pb.h / S.vfH;
     store.set('poseState', { x: S.pose.x, y: S.pose.y, h: S.pose.h });
     placePose();
     S.live.cands = S.live.cands.filter(c => c.kind === 'shot' || c.kind === 'detail');
-    toast(c.kind === 'solo' ? 'Stand them on the figure. Tap the pose icon to change the pose.' : 'Put the couple where the figures are. Tap the pose icon to change the pose.', 3200);
+    if (c.prop) toast({ wall: 'Lean the shoulder on the wall, like the figure.', ledge: 'Sit on the ledge where the figure sits.', rail: 'Lean on the rail where the hands are.' }[c.prop] + ' Tap the pose icon for other poses.', 3400);
+    else toast(c.kind === 'solo' ? 'Stand them on the figure. Tap the pose icon to change the pose.' : 'Put the couple where the figures are. Tap the pose icon to change the pose.', 3200);
   }
 });
 function syncLive() {
@@ -1020,7 +1186,55 @@ function setPose(id) {
   placePose();
   requestAnimationFrame(layout);
 }
+/* ---------- pose ideas for the spot that was tapped */
+function ideasForSpot(ctx) {
+  const n = ctx.kind === 'couple' ? 2 : 1;
+  const last = POSES.find(p => p.id === store.get('pose', null));
+  const g = last && last.figs.length === 1 ? last.figs[0].g : null;
+  let list = POSES.filter(p => p.figs.length === n && (ctx.prop ? p.fit === ctx.prop : !p.fit && !p.tags.includes('selfie')));
+  if (g && n === 1) list = list.filter(p => p.figs[0].g === g).concat(list.filter(p => p.figs[0].g !== g));
+  return list.slice(0, 10);
+}
+function refitPose(id) {
+  const ctx = S.poseCtx, p = POSES.find(q => q.id === id); if (!ctx || !p || !S.pose) return;
+  let box = null, flip = ctx.flip;
+  if (ctx.prop && ctx.pa) { // same wall, ledge or rail: let the new pose find its own contact point
+    const { pr, w, h, hz, bx } = ctx.pa, k = ctx.box.w / bx.w, ox = ctx.box.x - bx.x * k, oy = ctx.box.y - bx.y * k;
+    const nb = placeOnProp({ w, h }, pr, id, hz);
+    if (nb) { box = { x: ox + nb.x * k, y: oy + nb.y * k, w: nb.w * k, h: nb.h * k }; flip = nb.flip; }
+  }
+  if (!box) { // keep the figure standing on the same spot at the same height
+    const ob = poseBounds(POSES.find(q => q.id === S.pose.id)), b = poseBounds(p), cb = ctx.box;
+    const figH = (ob.y1 - ob.y0) / 133 * cb.h, foot = cb.y + ob.y1 / 133 * cb.h, mid = cb.x + (ob.x0 + ob.x1) / 200 * cb.w;
+    const Hn = figH / ((b.y1 - b.y0) / 133), Wn = Hn * 100 / 133;
+    box = { x: mid - (b.x0 + b.x1) / 200 * Wn, y: foot - b.y1 / 133 * Hn, w: Wn, h: Hn };
+  }
+  const op = S.pose.op;
+  setPose(id);
+  Object.assign(S.pose, { x: (box.x + box.w / 2) / S.vfW, y: (box.y + box.h / 2) / S.vfH, h: box.h / S.vfH, flip, op });
+  store.set('poseState', { x: S.pose.x, y: S.pose.y, h: S.pose.h });
+  placePose(); showPoseIdeas();
+}
+function showPoseIdeas() {
+  const el = $('#poseIdeas'), ctx = S.poseCtx;
+  if (!ctx || !S.pose) { el.hidden = true; return; }
+  const list = ideasForSpot(ctx);
+  if (list.length < 2) { el.hidden = true; return; }
+  el.innerHTML = `<span>${ctx.prop ? { wall: 'Wall poses', ledge: 'Ledge poses', rail: 'Rail poses' }[ctx.prop] : ctx.kind === 'couple' ? 'Couple poses' : 'Poses'}</span>` +
+    list.map(p => `<button data-pose="${p.id}" class="${p.id === S.pose.id ? 'on' : ''}" aria-label="${p.name}"><img src="${poseURL(p)}" alt="" draggable="false"></button>`).join('') +
+    `<button class="x" aria-label="Hide pose ideas">✕</button>`;
+  el.hidden = false;
+}
+$('#poseIdeas').addEventListener('pointerdown', e => e.stopPropagation());
+$('#poseIdeas').addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b) return;
+  if (b.classList.contains('x')) { $('#poseIdeas').hidden = true; return; }
+  refitPose(b.dataset.pose);
+  toast(POSES.find(p => p.id === b.dataset.pose).name, 1200);
+});
+
 function clearPose() {
+  S.poseCtx = null; $('#poseIdeas').hidden = true;
   S.pose = null; poseLayer.hidden = true; poseLayer.innerHTML = '';
   $('#poseBar').hidden = true; $('#poseBtn').classList.remove('on');
   store.set('pose', null);
@@ -1784,5 +1998,5 @@ if ('serviceWorker' in navigator && location.protocol === 'https:') {
 }
 
 // test hook
-window.__sightline = { locate, grayOf,  S, ED, findShots, analyze, shotsFrom, detailsFrom, findSpot };
+window.__sightline = { locate, grayOf, findProps, placeOnProp, propPoseId,  S, ED, findShots, analyze, shotsFrom, detailsFrom, findSpot };
 }
