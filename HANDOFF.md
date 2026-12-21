@@ -121,6 +121,7 @@ People and couples with the body model and faces only (used until TinyCLIP has l
 | --- | --- |
 | One person in a photo is found as one (54 photos) | 98% |
 | Couples found as two (54 photos) | 63%; 87% on ordinary photos, 33% on tight hugs |
+| Copy a photo, tight hugs (24 couple photos): found as two after covering one face at a time (`splitHug()`) | 14 of 24, was 8 of 24. 1 of 24 solo photos wrongly seen as two, same as before. Legs and hidden arms are made up |
 | Couples found as two, live in the viewfinder (54 photos; looks twice and counts faces) | 83%; 97% on ordinary photos, 67% on tight hugs. Solo stays right for 53 of 54 |
 
 Weak spot: tight hugs. "Copy matches photo" in the test page compares the figure
@@ -144,11 +145,17 @@ and posts its log to a small local server. Use a server with HTTP/1.1 keep-alive
 
 About 1,400 Pinterest photos were downloaded by a script. That is more than "a handful of pages": don't repeat it. The everyday photos came from Wikimedia Commons, slowly, through its API. None of them are in the repo.
 
+### Beautiful spots nearby (`spots.js`)
+
+Wikimedia Commons geosearch (up to 500 photos, spread over patches of about 110 m) → at most 40 thumbnails judged with `beauty()` times "no people in it" → 8 spots at least 40 m apart. Names of landmarks come from Wikipedia. No key, no cost. Google Maps itself needs a paid key, so it's only used as a link. Tried with a faked position (Utrecht) and a typed name (Giethoorn), about 13 s on the laptop; the compass and the real location prompt haven't been tried on an iPhone. Coordinates are where the photo was taken according to its maker, sometimes the subject instead.
+
+Car, skyline and monument: on 40 clear Commons photos of other subjects the text model already finds 20 of 20, 5 of 6 and 12 of 14. Small or half-hidden ones are missed (2 of 4, 1 of 3, 1 of 2 in `etest`). Teaching it with photos gave no real gain and was dropped.
+
 ## Publishing
 
 The repo is public since 21 December 2026, and GitHub Pages serves `main` / `(root)` at `https://bobby31245.github.io/sightline/`.
 Every push to `main` goes live within a minute or two, so test first and bump `VERSION` in `sw.js`.
-On the iPhone: open that address in Safari, then Share → **Add to Home Screen**. The first start downloads about 40 MB of AI models.
+On the iPhone: open that address in Safari, then Share → **Add to Home Screen**. The first start downloads about 24 MB of AI models (measured on GitHub Pages, which compresses them; 45 MB unpacked). The place model comes first, so tips start after about 10 MB.
 v25 was checked on the public address in headless Chrome (all files present, AI loads, offline cache filled), not yet on a real iPhone.
 
 ## Why this moved to the laptop

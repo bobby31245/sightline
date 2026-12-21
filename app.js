@@ -1048,8 +1048,10 @@ const objCv = mkCanvas(360, 480);
 let objLast = 0, placing = false, lookTurn = 0, aiProb = null, aiLast = 0, poseLast = 0, sceneHits = 0;
 function loadAI() { // after the camera runs, so the viewfinder never waits for it
   if (loadAI.on || !AI) return; loadAI.on = true;
-  setTimeout(() => AI.loadPlace(), 300);
-  setTimeout(() => AI.loadScene().then(() => AI.loadPose()).then(() => AI.loadFace()).then(() => AI.loadObjects()).catch(e => { console.warn('AI unavailable', e); }), 900);
+  setTimeout(async () => { // the model behind places, beauty and composition first; the others follow, so the camera is useful after about 10 MB
+    AI.loadPlace(); for (let i = 0; i < 80 && AI.placeState === 'loading'; i++) await sleep(250);
+    for (const f of ['loadScene', 'loadPose', 'loadFace', 'loadObjects']) await AI[f]().catch(e => console.warn(f, e));
+  }, 300);
 }
 function aiFrame() {
   const V = S.view, h = Math.round(240 / ratio()); if (aiCv.height !== h) aiCv.height = h;
@@ -1093,6 +1095,7 @@ function aiStep(now) {
       placing = false; if (rules) { const o = Object.fromEntries(rules.map(q => [q.id, q.p])); if (S.mirror) o.symmetry = Comp.symmetryP(S.mirror.q); S.rules = S.rules ? Object.fromEntries(Object.keys(o).map(k => [k, lerp(S.rules[k], o[k], 0.6)])) : o; } if (beauty != null) judgeView(beauty, mv, vw); if (who) { S.who = who; S.whoAt = performance.now(); S.seat = seat; }
       if (!r.length || !S.live.on) return;
       const o = Object.fromEntries(r.map(q => [q.id, q.p]));
+      { const car = S.things && performance.now() - S.thingsAt < 6000 && S.things.find(t => t.kind === 'car'); if (car && car.p > 0.6 && car.h > 0.26 && o.street < 0.5 && !o.car) { for (const k in o) o[k] *= 0.3; o.car = 0.7; } } // one car that fills the view: the object model sees it better
       if (o.mirror && !(S.phoneAt && performance.now() - S.phoneAt < 5000)) { const m = 1 - o.mirror; for (const k in o) o[k] = k === 'mirror' ? 0 : o[k] / Math.max(m, 0.05); } // a mirror selfie shows a phone; without one it's just a room
       aiProb = aiProb ? Object.fromEntries(Object.keys(o).map(k => [k, lerp(aiProb[k], o[k], 0.55)])) : o;
       const sc = Coach.sceneOf(Object.entries(aiProb).map(([id, p]) => ({ id, p })).sort((a, b) => b.p - a.p)), id = sc ? sc.key : '';
@@ -1118,6 +1121,44 @@ async function judgeCrops(cv, C) {
   for (const c of C) { const v = await AI.clipEmbed(cv, c.cx, c.cy, c.cw, c.ch), R = AI.compose(v); R.find(q => q.id === 'symmetry').p = Comp.symmetryP(Comp.mirrorAxis(Comp.lightOf(cv, c.cx, c.cy, c.cw, c.ch)).q); R.sort((p, q) => q.p - p.p); c.rules = R; c.beauty = AI.beauty(v); c.rule = S.comp || (R[0].p > 0.35 ? R[0].id : ''); c.judge = c.beauty + (S.comp ? 1.3 * R.find(q => q.id === S.comp).p : 0.35 * R[0].p); }
   return C.sort((p, q) => q.judge - p.judge);
 }
+/* ---------- beautiful spots nearby: existing photos with a location, judged by the view meter */
+const Spots = window.SightlineSpots; let heading = null, here = null;
+function compass() { // which way the camera points; iPhones ask for permission once
+  if (compass.on) return Promise.resolve(); compass.on = true;
+  const h = e => { const v = e.webkitCompassHeading ?? (e.absolute && e.alpha != null ? 360 - e.alpha : null); if (v != null) { heading = heading == null ? v : (heading + 0.3 * ((v - heading + 540) % 360 - 180) + 360) % 360; turnArrows(); } };
+  const go = () => { addEventListener('deviceorientation', h); addEventListener('deviceorientationabsolute', h); }, D = window.DeviceOrientationEvent;
+  return D && D.requestPermission ? D.requestPermission().then(r => { if (r === 'granted') go(); }).catch(() => {}) : (go(), Promise.resolve());
+}
+function turnArrows() {
+  document.querySelectorAll('[data-dir]').forEach(el => { el.style.transform = `rotate(${Math.round(+el.dataset.dir - (heading || 0))}deg)`; });
+  const el = $('#aheadName'); if (el && S.marks) { const k = heading != null && Spots.ahead(S.marks, heading); el.textContent = k ? `Straight ahead: ${k.name}, ${Spots.metres(k.m)}` : ''; }
+}
+async function openSpots() {
+  sheet('<h3>Beautiful spots nearby</h3><p>Finds free photos taken around you and shows where they were taken from. For that your position, rounded to about 100 metres, goes to Wikimedia. Your camera picture stays on the phone.</p><button class="btn primary" data-go>Look around me</button><form class="spotName"><input type="search" placeholder="Or type a place" aria-label="Type a place" autocomplete="off" enterkeyhint="search"><button class="btn ghost">Search</button></form><button class="btn ghost" data-no>Not now</button>', (c, x) => {
+    c.querySelector('[data-no]').onclick = x;
+    c.querySelector('form').onsubmit = e => { e.preventDefault(); const t = c.querySelector('input').value.trim(); if (t) look(t); };
+    c.querySelector('[data-go]').onclick = () => look();
+    const look = async name => {
+      const say = t => { c.innerHTML = `<h3>Beautiful spots nearby</h3><p>${t}</p><button class="btn ghost" data-no>Cancel</button>`; c.querySelector('[data-no]').onclick = x; }, fail = t => { say(t); c.querySelector('[data-no]').insertAdjacentHTML('beforebegin', '<form class="spotName"><input type="search" placeholder="Type a place" aria-label="Type a place" autocomplete="off" enterkeyhint="search"><button class="btn ghost">Search</button></form>'); c.querySelector('form').onsubmit = e => { e.preventDefault(); const t = c.querySelector('input').value.trim(); if (t) look(t); }; };
+      compass(); say(name ? 'Finding that place…' : 'Finding where you are…');
+      if (name) { try { here = await Spots.find(name); } catch { fail('No connection to the photo service. This part needs internet.'); return; } if (!here) { fail('Couldn’t find that place. Try the name of the town.'); return; } }
+      else { let pos; try { pos = await new Promise((ok, no) => navigator.geolocation.getCurrentPosition(ok, no, { enableHighAccuracy: true, timeout: 12000, maximumAge: 60000 })); } catch (e) { fail(e && e.code === 1 ? 'Sightline may not use your location. You can allow it in the settings of your browser.' : 'Couldn’t find your position. Try again outside.'); return; }
+      here = { lat: pos.coords.latitude, lon: pos.coords.longitude }; }
+      say('Looking for photos around you…');
+      try {
+        let r = await Spots.around(here); if (r.photos.length < 6) r = await Spots.around(here, 6000);
+        S.marks = name ? null : r.marks; /* arrows only make sense from where you stand */ if (!r.photos.length) { fail('No photos with a location around here yet. Pick a pose and make the first one.'); return; }
+        const judge = AI && AI.placeState === 'ready' ? async im => { const w = Math.min(im.width, im.height * 0.75), h = w / 0.75, v = await AI.clipEmbed(im, (im.width - w) / 2, (im.height - h) / 2, w, h), none = AI.classify(v, window.SIGHTLINE_WHO_MODEL).find(q => q.id === 'none').p; return AI.beauty(v) * (0.55 + 0.45 * none); /* places, not people */ } : async () => 0.5;
+        const top = await Spots.best(r.photos, judge, q => { const e = c.querySelector('p'); if (e) e.textContent = `Judging the photos… ${Math.round(q * 100)}%`; });
+        if (!top.length) { fail('Nothing special found around here. Look around with the view meter.'); return; }
+        const esc = t => t.replace(/[&<>"]/g, q => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[q]);
+        c.innerHTML = `<h3>Beautiful spots nearby</h3><p id="aheadName"></p><div class="spotList">${top.map(q => `<div class="spotCard"><a href="${esc(q.page)}" target="_blank" rel="noopener noreferrer"><img src="${esc(q.thumb)}" alt="" loading="lazy"></a><div><b>${esc(q.title)}</b><span>${name ? '' : `<i data-dir="${q.dir}">↑</i>`}${Spots.metres(q.m)}${name ? ' from the centre' : ''} · view ${Math.round(q.score * 100)}${q.heading != null ? ' · look ' + Spots.towards(q.heading) : ''}</span>${(k => k ? `<em>${esc(k.name)} in the background</em>` : '')(Spots.behind(r.marks, q))}<a class="walk" href="${Spots.walk(q)}" target="_blank" rel="noopener noreferrer">Walk there</a><small>${esc([q.by, q.licence].filter(Boolean).join(', '))}</small></div></div>`).join('')}</div><button class="btn ghost" data-no>Close</button>`;
+        c.querySelector('[data-no]').onclick = x; turnArrows();
+      } catch (e) { fail(e.message === 'busy' ? 'The photo service is busy. Try again in a minute.' : 'No connection to the photo service. This part needs internet.'); }
+    };
+  });
+}
+$('#spotsBtn').onclick = openSpots;
 /* the view meter: how beautiful is what you point at, and was it nicer a moment ago? */
 let best = null, viewNow = null;
 function judgeView(b, m, V) {
@@ -1427,7 +1468,7 @@ $('#liveBtn').onclick = () => {
   toast(S.live.on ? 'Live: just point the camera' : 'Live off. Tap ✦ to scan', 1600);
 };
 $('#liveChips').onclick = e => {
-  if (e.target.closest('#styleRule')) return;
+  if (e.target.closest('#styleRule, #spotsBtn')) return;
   const b = e.target.closest('button'); if (!b) return;
   const k = b.dataset.k; S.live.kinds[k] = !S.live.kinds[k]; store.set('liveKinds', S.live.kinds);
   S.live.cands = S.live.cands.filter(c => S.live.kinds[c.kind]); syncLive();
@@ -1665,12 +1706,14 @@ async function copyPose(file) {
         ${pose.whole ? '' : '<p>The legs aren’t fully in the photo, so they’re a guess.</p>'}
         <div class="segRow">${sex.map((g, i) => `<button data-g="${i}">${sex.length > 1 ? ['Left', 'Middle', 'Right'][sex.length === 2 && i ? 2 : i] + ': ' : ''}${g === 'f' ? 'Woman' : 'Man'}</button>`).join('')}</div>
         ${found.length === 1 ? `<button class="linkTxt" data-two>${hug ? 'Show couple poses' : 'Two people in your photo?'}</button>` : ''}
+        ${hug || (look && found.length === 1 && p('couple') > 0.6) ? `<div class="hugRow">${['c3-noses', 'c7-chinontop', 'c5-wrapped', 'c3-legpop', 'c3-cheekkiss', 'c7-chest', 'c3-tiptoe'].map(id => POSES.find(q => q.id === id)).filter(Boolean).map(q => `<button data-hug="${q.id}" aria-label="${q.name}"><img src="${poseURL(q)}" alt=""></button>`).join('')}</div>` : ''}
         <div class="seatRow">${cut ? `<button data-real class="${real ? 'on' : ''}">As in the photo</button>` : ''}${[['none', 'Nothing'], ['sofa', 'Sofa'], ['chair', 'Chair'], ['stool', 'Stool'], ['bench', 'Bench'], ['bed', 'Bed'], ['brick', 'Wall'], ['sill', 'Window'], ['floor', 'Floor']].map(([k, n]) => `<button data-seat="${k}" class="${!real && k === (seat === 'steps' ? 'none' : seat) ? 'on' : ''}">${n}</button>`).join('')}</div>
         <button class="btn" data-ok>Use this pose</button><button class="btn ghost" data-no>Cancel</button>`, (c, x) => {
         const done = () => { x(); URL.revokeObjectURL(url); };
         c.querySelectorAll('[data-g]').forEach(b => { b.onclick = () => { const i = +b.dataset.g; sex[i] = sex[i] === 'f' ? 'm' : 'f'; draw(); }; });
         c.querySelectorAll('[data-seat]').forEach(b => { b.onclick = () => { seat = b.dataset.seat; real = false; draw(); }; });
         const rb = c.querySelector('[data-real]'); if (rb) rb.onclick = () => { real = true; draw(); };
+        c.querySelectorAll('[data-hug]').forEach(b => { b.onclick = async () => { done(); show('cam'); if (!S.stream) await openCamera(); S.poseCtx = null; setPose(b.dataset.hug); }; });
         const two = c.querySelector('[data-two]');
         if (two) two.onclick = () => { done(); openPoses('couples'); toast('People who hold each other tight can look like one person. Pick the couple pose that comes closest.', 4200); };
         c.querySelector('[data-no]').onclick = done; $('#sheet').onclick = e => { if (e.target.id === 'sheet') done(); };

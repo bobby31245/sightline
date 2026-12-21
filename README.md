@@ -4,11 +4,13 @@ A camera web app for iPhone that finds the photo hiding in a scene, with poses t
 
 - **Live mode** (on by default): just point the camera. Sightline keeps scanning and marks ✦ shots (good compositions), ◎ details (one subject that stands out against a calm background, the "what I see → what I take" style), and solo and couple spots (where people would look best, shown as a ghost mannequin). Tap any of them to lock on or to drop the pose there. Toggle each kind with the chips under the viewfinder.
 - **Find a shot**: tap ✦ and Sightline scans the view, draws a yellow frame around the best composition, and keeps it locked to the scene as you move. Drag the corner to resize it, then zoom or aim at it, or tap the frame to jump straight in.
-- **Poses**: 319 mannequin poses, seen from the front, the side and behind, for women, men, couples and friends. Pick one and a see-through figure sits over the camera. Drag to move it, pinch to resize it, and use the slider to make it more or less visible.
+- **Poses**: 321 mannequin poses, seen from the front, the side and behind, for women, men, couples and friends. Pick one and a see-through figure sits over the camera. Drag to move it, pinch to resize it, and use the slider to make it more or less visible.
 - **Edit**: looks (Cine, Honey, Clay, Coast, Dusk, Summer, Moss, Noir, Silver), adjustments, effects (grain, vignette, glow, light leak), frames, and smart crop ideas, including detail crops for photos you already took.
 - **Save** to Photos through the share sheet. Shots are also kept in the in-app gallery on your phone.
 
-Everything runs on the phone. No account, no uploads.
+Everything runs on the phone. No account, and your photos and camera picture are never uploaded. One feature uses the internet, only after a tap: *Nearby* sends your position (rounded to about 100 metres) or the place name you type to Wikimedia.
+
+- **Beautiful spots nearby**: *⌖ Nearby* finds free photos taken around you, or around a place you type, lets the view meter pick the best ones and shows how far they are, which way to go and, if the photo knows it, which way to look. *Walk there* opens Google Maps.
 
 ## Install on iPhone
 

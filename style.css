@@ -355,3 +355,13 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--y); outline-off
 #compGuide circle { fill: var(--y); opacity: .9; }
 #styleRule { white-space: nowrap; }
 #liveChips { max-width: 100%; overflow-x: auto; scrollbar-width: none; padding: 0 10px; } #liveChips::-webkit-scrollbar { display: none; } #liveChips button { flex: none; }
+.hugRow { display: flex; gap: 6px; width: 100%; overflow-x: auto; scrollbar-width: none; } .hugRow button { flex: none; width: 62px; border-radius: 12px; background: #eceae7; overflow: hidden; } .sheetCard .hugRow img { width: 100%; max-width: none; max-height: none; border-radius: 0; display: block; }
+.spotList { width: 100%; max-height: 52vh; overflow-y: auto; display: grid; gap: 10px; text-align: left; }
+.spotCard { display: grid; grid-template-columns: 112px 1fr; gap: 12px; padding: 8px; border-radius: 16px; background: var(--card2); }
+.sheetCard .spotCard img { width: 112px; height: 100%; min-height: 112px; max-width: none; max-height: 140px; object-fit: cover; border-radius: 10px; display: block; }
+.spotCard b { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; font-size: 14px; line-height: 1.3; }
+.spotCard span { display: flex; align-items: center; gap: 6px; margin: 4px 0 8px; font-size: 13px; color: #d1d1d6; } .spotCard i { font-style: normal; font-weight: 700; color: var(--y); transition: transform .2s; }
+.spotCard .walk { display: inline-block; padding: 9px 14px; border-radius: 12px; background: var(--y); color: #111; font-size: 14px; font-weight: 600; text-decoration: none; } .spotCard small { display: block; margin-top: 6px; font-size: 11px; color: var(--mute); }
+#aheadName:empty { display: none; }
+.spotCard em { display: block; margin: -4px 0 8px; font-style: normal; font-size: 12px; color: var(--y); }
+.spotName { display: flex; gap: 8px; width: 100%; } .spotName input { flex: 1; min-width: 0; padding: 12px 14px; border-radius: 14px; border: 0; background: var(--card2); color: #fff; font-size: 16px; } .sheetCard .spotName .btn { flex: none; width: auto; padding: 0 18px; }

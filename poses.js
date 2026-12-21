@@ -124,16 +124,18 @@ function figure(f, uid, acc) {
     defs.push(`<linearGradient id="${id}" gradientUnits="userSpaceOnUse" x1="${f1(p0[0])}" y1="${f1(p0[1])}" x2="${f1(p1[0])}" y2="${f1(p1[1])}"><stop offset="0" stop-color="${shade(col.fill, 0.86 * dp)}"/><stop offset=".28" stop-color="${shade(col.fill, 1.1 * dp)}"/><stop offset=".62" stop-color="${shade(col.fill, 0.92 * dp)}"/><stop offset="1" stop-color="${shade(col.fill, 0.6 * dp)}"/></linearGradient>`);
     return `<path d="${limbPath(a, b, r0, r1, r2, bulge)}" fill="url(#${id})" stroke="${shade(col.line, dp)}" stroke-width="${sw}" filter="url(#${uid}L)"/>`;
   };
-  const near = z => 1 + clamp(z / R(160), -0.08, 0.14); // closer to the camera: a little bigger
+  // persp: how strongly things close to the lens grow, like a phone held near a hand or a shoe
+  const grow = z => 1 / Math.max(0.3, 1 - z * f.persp / R(75)), near = z => f.persp ? Math.max(0.7, grow(z)) : 1 + clamp(z / R(160), -0.08, 0.14);
   const zm = (p, q) => (p[2] + q[2]) / 2 - pel[2];
+  if (f.persp) for (const A of arms.concat(legs)) for (const k of ['a', 'b', 'c']) { const q = A[k], g = Math.max(0.7, grow(q[2] - pel[2])), o = A.root; A[k] = [o[0] + (q[0] - o[0]) * g, o[1] + (q[1] - o[1]) * g, q[2]]; }
   for (const A of arms) {
     const z1 = zm(A.root, A.a) + A.bias, z2 = zm(A.a, A.b) + A.bias, n1 = near(z1), n2 = near(z2), lift = Math.abs(F[2]) > 0.5 && !A.bias && z1 > -R(5) ? R(4) : 0;
     parts.push([z1 + lift, seg(A.root, A.a, R(B.ua[0]) * n1, R(B.ua[1]) * n1, R(B.ua[2]) * n1, 0.3, depth(z1)), 1]);
-    parts.push([z2 + (A.bias ? 0 : R(z2 > -R(3) ? 4.5 : 0)), seg(A.a, A.b, R(B.fa[0]) * n2, R(B.fa[1]) * n2, R(B.fa[2]) * n2, 0.3, depth(z2)) + seg(A.b, A.c, R(B.hand) * n2, R(B.hand * 1.12) * n2, R(B.hand * 0.8) * n2, 0.5, depth(z2)), 1]);
+    parts.push([z2 + (A.bias ? 0 : R(z2 > -R(3) ? 4.5 : 0)), seg(A.a, A.b, R(B.fa[0]) * n2, R(B.fa[1]) * n2, R(B.fa[2]) * n2, 0.3, depth(z2)) + seg(A.b, A.c, R(B.hand) * n2, R(B.hand * 1.12) * (f.persp ? near(A.c[2] - pel[2]) * 1.15 : n2), R(B.hand * 0.8) * (f.persp ? near(A.c[2] - pel[2]) * 1.15 : n2), 0.5, depth(z2)), 1]);
   }
   for (const A of legs) {
     const z1 = zm(A.root, A.a) + A.bias, z2 = zm(A.a, A.b) + A.bias, n1 = near(z1), n2 = near(z2);
-    parts.push([z2 - R(1.6), seg(A.b, A.c, R(B.foot * 0.95), R(B.foot), R(B.foot * 0.8), 0.5, depth(z2) * 0.95) + seg(A.a, A.b, R(B.sn[0]) * n2, R(B.sn[1]) * n2, R(B.sn[2]) * n2, 0.3, depth(z2))]);
+    parts.push([z2 - R(1.6), seg(A.b, A.c, R(B.foot * 0.95) * (f.persp ? n2 : 1), R(B.foot) * (f.persp ? near(A.c[2] - pel[2]) * 1.25 : 1), R(B.foot * 0.8) * (f.persp ? near(A.c[2] - pel[2]) * 1.25 : 1), 0.5, depth(z2) * 0.95) + seg(A.a, A.b, R(B.sn[0]) * n2, R(B.sn[1]) * n2, R(B.sn[2]) * n2, 0.3, depth(z2))]);
     parts.push([z1 - R(Math.abs(F[2]) > 0.5 ? 1.5 : 0.5), seg(A.root, A.a, R(B.th[0]) * n1, R(B.th[1]) * n1, R(B.th[2]) * n1, 0.25, depth(z1))]);
   }
   // torso: elliptical sections, so the outline is right from every side (chest forward, seat back)
@@ -706,8 +708,10 @@ const POSES = [
   { id: 'c6-pool', name: 'Feet in the water together', tags: ['couples', 'pool', 'sitting', 'style'], on: ['pool', -4, 0, 100], figs: [
     { g: 'm', x: 36, y: 97, s: 1, yaw: 16, bend: -8, head: [26, 0, 4], al: [30, -160, 16, 180], ar: [40, 100, 30, 90], ll: [80, -14, 10, 0], lr: [80, 14, 10, 0] },
     { g: 'f', x: 62, y: 97, s: 1, yaw: -14, bend: 2, lean: -5, head: [-20, -6, -10], al: [30, -20, 50, 20], ar: [30, 150, 16, 180], ll: [78, -10, 20, 0], lr: [82, 12, 12, 0] }] },
-  { id: 'w7-reach', name: 'Crouch, hand to the camera', tags: ['women', 'floor', 'sitting', 'style'], figs: [{ g: 'f', x: 48, y: 108, s: 1.2, yaw: 14, bend: 22, head: [-10, -8, 8], al: [44, -40, 60, 40], ar: [52, -14, 66, -16], ll: [98, -34, 10, 186], lr: [102, 36, 12, 174] }] },
-  { id: 'm7-sole', name: 'Low angle, foot to the camera', tags: ['men', 'standing', 'fun', 'style'], figs: [{ g: 'm', x: 46, y: 80, s: 1, yaw: 12, bend: -14, head: [-6, 14, -4], al: [48, -80, 70, -60], ar: [56, 84, 60, 100], ll: [6, 180, 8, 180], lr: [68, 14, 52, 16] }] },
+  { id: 'w7-reach', name: 'Crouch, hand to the camera', tags: ['women', 'floor', 'sitting', 'style'], figs: [{ g: 'f', x: 46, y: 100, s: 1.2, persp: 1.75, yaw: 8, bend: 14, head: [-6, -4, 8], al: [40, -40, 60, 40], ar: [80, -8, 88, -12], ll: [92, -38, 8, 186], lr: [92, 40, 10, 174] }] },
+  { id: 'm7-sole', name: 'Low angle, shoe to the camera', tags: ['men', 'standing', 'fun', 'style'], figs: [{ g: 'm', x: 44, y: 74, s: .92, persp: 1.2, yaw: 8, bend: -12, head: [-4, 14, -4], al: [48, -86, 66, -70], ar: [54, 88, 60, 100], ll: [4, 180, 6, 180], lr: [66, 8, 74, 6] }] },
+  { id: 'm7-point', name: 'Point into the lens', tags: ['men', 'half', 'fun', 'style'], frame: 1, figs: [{ g: 'm', x: 46, y: 140, s: 2.2, persp: 1.45, yaw: 0, head: [0, 8, 6], al: [14, -70, 20, 20], ar: [82, 0, 92, -6], ll: [4, 0, 2, 0], lr: [4, 0, 2, 0] }] },
+  { id: 'w7-stop', name: 'Hand half over the lens', tags: ['women', 'half', 'fun', 'style'], frame: 1, figs: [{ g: 'f', x: 54, y: 142, s: 2.4, persp: 1.5, yaw: 6, head: [-10, 0, 8], al: [84, -2, 102, 4], ar: [14, 70, 20, 0], ll: [4, 0, 2, 0], lr: [4, 0, 2, 0] }] },
   { id: 'w7-stoolwide', name: 'Wide on the stool, hands between', tags: ['women', 'chair', 'sitting', 'style'], on: ['stool', 39, 61, 100], figs: [{ g: 'f', x: 50, y: 97, s: 1.08, yaw: 0, bend: 12, head: [-14, -4, 6], al: [24, -10, 34, 64], ar: [24, 10, 34, -64], ll: [76, -44, 6, -30], lr: [76, 44, 6, 30] }] },
   { id: 'm7-chairtilt', name: 'Tip the chair back, legs long', tags: ['men', 'chair', 'sitting', 'side', 'style'], on: ['chair', 26, 54, 102, 'l'], figs: [{ g: 'm', x: 40, y: 99, s: 1.04, yaw: 74, bend: -26, head: [-20, 20, 0], al: [30, 180, 18, 180], ar: [40, 10, 80, -20], ll: [72, 0, 60, 0], lr: [76, 8, 66, 6] }] },
   { id: 'm7-armsover', name: 'Hold the wrist over the head', tags: ['men', 'standing', 'style'], figs: [{ g: 'm', x: 50, y: 83, s: .96, yaw: 10, hip: 4, sh: -4, head: [14, 6, -6], al: [160, -84, 122, 86], ar: [160, 84, 128, -86], ll: [5, -40, 3, 180], lr: [14, 30, 14, 170] }] },

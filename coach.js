@@ -199,6 +199,11 @@ function poseFrom(found, aspect, sex, id, name, seat = null) {
   const r = found.map(o => figureFrom(o.lm, o.wl, aspect)).sort((a, b) => a.x - b.x), UNIT = 60; // one metre of person is about 60 units of figure
   const k = UNIT / r[0].body, figs = r.map((o, i) => ({ g: sex[i] || 'f', x: 50 + (o.x - r[0].x) * k, y: 60 + (o.y - r[0].y) * k, s: lim(o.body / r[0].body, 0.55, 1.5), ...(i && sex[i] === sex[0] ? { c: 'x' } : {}), ...o.fig }));
   const seated = r.some(o => o.knee > 58);
+  if (found.hug || (r.length === 2 && Math.abs(r[0].x - r[1].x) < 0.16 && (!seat || seat === 'none'))) figs.forEach((f, i) => { // close together: what hides behind the other is guesswork, so stand normally, at a believable size
+    for (const [k, s] of [['ll', -1], ['lr', 1]]) if (f[k][0] > 34 || (f[k][0] > 20 && f[k][2] > 60)) f[k] = [7, 40 * s, 5, 180];
+    f.s = lim(f.s, 0.88, 1.12); if (Math.abs(f.bend) > 34) f.bend = Math.sign(f.bend) * 12; if (Math.abs(f.lean) > 22) f.lean = Math.sign(f.lean) * 8;
+    if (i) { f.y = figs[0].y + lim(f.y - figs[0].y, -5, 5); f.x = figs[0].x + Math.max(9, Math.min(26, f.x - figs[0].x)); }
+  });
   // seat: what they sit on ('sofa', 'chair', … or 'none', 'floor', 'steps'), from the photo or picked by hand
   const thing = seat && !['none', 'floor', 'steps'].includes(seat) ? { kind: seat } : null;
   if (thing) figs.forEach((f, i) => { if (r[i].knee < (r[i].whole ? 50 : 40) && Math.abs(f.lean) < 45 && Math.abs(f.bend) < 45 && seat !== 'stool') { f.ll = [82, -12, 8, 0]; f.lr = [80, 16, 12, 0]; } }); // legs outside the photo: sitting, not standing

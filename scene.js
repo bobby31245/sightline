@@ -50,7 +50,7 @@ function clipEmbed(src, x = 0, y = 0, w = src.width, h = src.height) {
 }
 /** The trained places, plus a café, snow, a skyline… when the text model is sure of it. */
 function withExtra(base, ext) {
-  const X = window.SIGHTLINE_EXTRA_MODEL.extra, top = ext[0], k = X.includes(top.id) && top.p > 0.75 ? top.p : 0;
+  const X = window.SIGHTLINE_EXTRA_MODEL.extra, top = ext[0], need = { car: 0.5, skyline: 0.6 }[top.id] || 0.75, k = X.includes(top.id) && top.p > need ? Math.max(top.p, 0.7) : 0;
   return base.map(b => ({ id: b.id, p: b.p * (1 - k) })).concat(X.map(id => ({ id, p: k && id === top.id ? k : 0 }))).sort((a, b) => b.p - a.p);
 }
 /** How beautiful a view is, 0..1: ordinary photos sit around .45, the kind people save around .8. v: a TinyCLIP embedding. */
@@ -93,12 +93,19 @@ async function cutout(img, kind, box) {
     if (a > 0.2 && (nearBody(x, y) || !nearIt(x, y))) a = 0;
     d[(y * W + x) * 4 + 3] = (a < 0.35 ? 0 : a > 0.65 ? 1 : (a - 0.35) / 0.3) * 255;
   }
+  if (busy) { // fill the hole where somebody sits: per row, blend the colours left and right of it
+    for (let y = 0; y < H; y++) {
+      let a = -1, b = -1; for (let x = 0; x < W; x++) if (d[(y * W + x) * 4 + 3] > 200) { if (a < 0) a = x; b = x; } if (a < 0 || b - a < W * 0.1) continue;
+      for (let x = a; x <= b; x++) { if (d[(y * W + x) * 4 + 3] > 200 || !nearBody(x, y)) continue; const l = x - 1; let r = x; while (r <= b && d[(y * W + r) * 4 + 3] <= 200) r++; if (r > b) break; const mean = (q, dir) => { let t = [0, 0, 0], n = 0; for (let i = 0; i < 6; i++) { const j = q + dir * i; if (j < 0 || j >= W || d[(y * W + j) * 4 + 3] <= 200) break; for (let e = 0; e < 3; e++) t[e] += d[(y * W + j) * 4 + e]; n++; } return n ? t.map(v => v / n) : null; }, p = mean(l, -1), q = mean(r, 1); if (p && q) for (let i = x; i < r; i++) { const f = (i - l) / (r - l), o = (y * W + i) * 4; for (let e = 0; e < 3; e++) d[o + e] = p[e] * (1 - f) + q[e] * f; d[o + 3] = 254; } x = r; }
+    }
+    for (let x = 0; x < W; x++) for (let y = 2; y < H - 2; y++) { const o = (y * W + x) * 4; if (d[o + 3] === 254) for (let e = 0; e < 3; e++) d[o + e] = (d[o + e] + d[o - W * 4 + e] * (d[o - W * 4 + 3] > 200 ? 1 : 0) + d[o + W * 4 + e] * (d[o + W * 4 + 3] > 200 ? 1 : 0)) / (1 + (d[o - W * 4 + 3] > 200 ? 1 : 0) + (d[o + W * 4 + 3] > 200 ? 1 : 0)); }
+  }
   // keep the pieces that matter: anything smaller than a tenth of the biggest one goes
   const id = new Int32Array(W * H), sizes = [0], st = []; let n2 = 0;
   for (let i = 0; i < W * H; i++) { if (id[i] || d[i * 4 + 3] < 100) continue; id[i] = ++n2; sizes[n2] = 0; st.push(i); while (st.length) { const q = st.pop(), x = q % W; sizes[n2]++; for (const r2 of [x ? q - 1 : -1, x < W - 1 ? q + 1 : -1, q - W, q + W]) if (r2 >= 0 && r2 < W * H && !id[r2] && d[r2 * 4 + 3] >= 100) { id[r2] = n2; st.push(r2); } } }
   const big = Math.max(...sizes);
   for (let i = 0; i < W * H; i++) { if (!d[i * 4 + 3]) continue; if (!id[i] || sizes[id[i]] < big * 0.1) { d[i * 4 + 3] = 0; continue; } const x = i % W, y = i / W | 0; area++; if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
-  const sh = area / (W * H); if (sh < (busy ? 0.07 : 0.015) || sh > 0.72 || x1 - x0 < W * 0.08 || (busy && area < (x1 - x0) * (y1 - y0) * 0.22)) return null;
+  const sh = area / (W * H); if (sh < (busy ? 0.06 : 0.015) || sh > 0.72 || x1 - x0 < W * 0.08 || (busy && area < (x1 - x0) * (y1 - y0) * 0.22)) return null;
   g.putImageData(D, 0, 0); const q = Math.min(1, 340 / Math.max(x1 - x0, y1 - y0)), o = document.createElement('canvas'); o.width = Math.max(8, Math.round((x1 - x0) * q)); o.height = Math.max(8, Math.round((y1 - y0) * q));
   const og = o.getContext('2d'); og.imageSmoothingQuality = 'high'; og.drawImage(c, x0, y0, x1 - x0, y1 - y0, 0, 0, o.width, o.height);
   return { href: o.toDataURL('image/webp', 0.82), x: x0 / W, y: y0 / H, w: (x1 - x0) / W, h: (y1 - y0) / H, share: sh };
@@ -181,6 +188,33 @@ function bodies(src, deep = true) {
  * Everyone in a still photo: [{ lm, wl }, …], biggest first. Takes its time: looks at the whole picture and at overlapping
  * parts of it, because people who touch are easily taken for one.
  */
+/** The faces around a body: [{ x, y, w }] in shares of the picture. */
+function facesNear(img, l) {
+  if (!facer) return []; const W = img.naturalWidth || img.width, H = img.naturalHeight || img.height, top = Math.min(...l.slice(0, 11).map(p => p.y)) * H, body = Math.max(20, (l[23].y + l[24].y) / 2 * H - top), F = [];
+  for (const k of [1.1, 0.8, 1.5]) { const side = body * k, x0 = (l[11].x + l[12].x) / 2 * W - side / 2, y0 = top - side * 0.22, x = fc.getContext('2d'); x.fillStyle = '#777'; x.fillRect(0, 0, 256, 256); x.drawImage(img, x0, y0, side, side, 0, 0, 256, 256);
+    for (const d of facer.detect(fc).detections) { const b = d.boundingBox, w = b.width / 256 * side, f = { x: (x0 + (b.originX + b.width / 2) / 256 * side) / W, y: (y0 + (b.originY + b.height / 2) / 256 * side) / H, w: w / W }; if (w > body * 0.14 && w < body * 0.6 && !F.some(g => Math.hypot((g.x - f.x) * W, (g.y - f.y) * H) < w * 0.7)) F.push(f); } }
+  return F;
+}
+/**
+ * Two people in a hug come back as one body. With two faces known, cover one person at a time (everything on their side of the line between the
+ * faces, except far below, where the legs are) and look again. Returns two bodies or null.
+ */
+function splitHug(img, F) {
+  const W = img.naturalWidth || img.width, H = img.naturalHeight || img.height, k = 640 / Math.max(W, H), c = document.createElement('canvas'); c.width = Math.round(W * k); c.height = Math.round(H * k); const g = c.getContext('2d'), out = [];
+  for (const i of [0, 1]) {
+    const me = F[i], ot = F[1 - i], ax = me.x * c.width, ay = me.y * c.height, bx = ot.x * c.width, by = ot.y * c.height, r = Math.max(me.w, ot.w) * c.width; let best = null;
+    for (const [push, blur] of [[0.5, 0], [0.62, 0], [0.4, 1]]) { // where the cover starts between the two faces
+      g.drawImage(img, 0, 0, c.width, c.height); g.save();
+      const mx = ax + (bx - ax) * push, my = ay + (by - ay) * push, dx = bx - ax, dy = (by - ay) * 0.35, n = Math.hypot(dx, dy) || 1; g.translate(mx, my); g.rotate(Math.atan2(dy, dx)); g.fillStyle = '#8a8a86';
+      if (blur) { g.beginPath(); g.ellipse(n * (1 - push), 0, r * 0.95, r * 1.25, 0, 0, 7); g.fill(); } else g.fillRect(0, -c.height * 2, c.width * 2, c.height * 4);
+      g.restore();
+      const q = poser.detect(c); q.landmarks.forEach((l, j) => { const d = Math.hypot((l[0].x - me.x) * W, (l[0].y - me.y) * H) / (me.w * W), d2 = Math.hypot((l[0].x - ot.x) * W, (l[0].y - ot.y) * H) / (ot.w * W); if (d > 0.9 || d > d2) return; const v = [11, 12, 23, 24].reduce((t, z) => t + (l[z].visibility ?? 1), 0) / 4 - d * 0.3; if (!best || v > best.v) best = { v, lm: l, wl: q.worldLandmarks[j] }; });
+    }
+    if (!best) return null; out.push({ lm: best.lm, wl: best.wl });
+  }
+  const T = o => Math.hypot((o.lm[11].x + o.lm[12].x - o.lm[23].x - o.lm[24].x) / 2 * W, (o.lm[11].y + o.lm[12].y - o.lm[23].y - o.lm[24].y) / 2 * H), a = T(out[0]), b = T(out[1]); // same size, more or less, and not the same body twice
+  return a / b > 0.55 && a / b < 1.8 && Math.hypot((out[0].lm[11].x + out[0].lm[12].x - out[1].lm[11].x - out[1].lm[12].x) / 2 * W, (out[0].lm[11].y + out[0].lm[12].y - out[1].lm[11].y - out[1].lm[12].y) / 2 * H) > a * 0.12 ? out : null;
+}
 function photoPeople(img, max = 3) {
   if (!poser) return null;
   const W = img.naturalWidth || img.width, H = img.naturalHeight || img.height, out = [], c = document.createElement('canvas');
@@ -197,6 +231,7 @@ function photoPeople(img, max = 3) {
   if (out.length < 2) for (const f of [0, 0.4]) look(W * f, 0, W * 0.6, H);
   const tall = o => Math.hypot(o.lm[11].x - o.lm[23].x, (o.lm[11].y - o.lm[23].y) * H / W);
   out.sort((a, b) => tall(b) - tall(a));
+  if (out.length === 1 && max > 1) { const F = facesNear(img, out[0].lm); if (F.length === 2) { const two = splitHug(img, F); if (two) { two.hug = true; return two; } } }
   return out.filter(o => tall(o) > tall(out[0]) * 0.5).slice(0, max);
 }
 window.SightlineScene = { beauty, compose, cutout, seatOf, loadObjects, objects, get canFind() { return !!finder; }, loadPlace, place, clipEmbed, get placeState() { return clipState; }, framing, get canFrame() { return !!embedder && !!window.SIGHTLINE_CROP_MODEL; }, photoPeople, loadFace, facesAt, bodies, bodyCrop, loadScene, loadPose, embed, classify, people, get ready() { return !!embedder; }, get poseReady() { return !!poser; } };
