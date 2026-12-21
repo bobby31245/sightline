@@ -997,7 +997,7 @@ requestAnimationFrame(loop);
 const Coach = window.SightlineCoach, AI = window.SightlineScene;
 const aiCv = mkCanvas(240, 320);
 S.scene = null; S.people = 0; S.match = null;
-let aiProb = null, aiLast = 0, poseLast = 0, sceneHits = 0;
+let lookTurn = 0, aiProb = null, aiLast = 0, poseLast = 0, sceneHits = 0;
 function loadAI() { // after the camera runs, so the viewfinder never waits for it
   if (loadAI.on || !AI) return; loadAI.on = true;
   setTimeout(() => AI.loadScene().then(() => AI.loadPose()).catch(e => { console.warn('AI unavailable', e); }), 900);
@@ -1009,10 +1009,12 @@ function aiFrame() {
 }
 function aiStep(now) {
   if (!AI || S.busy || capturing || S.anim || video.readyState < 2) return;
-  if (AI.poseReady && now - poseLast > (S.pose ? 420 : 1300)) { // people
+  const two = S.pose && (POSES.find(p => p.id === S.pose.id)?.figs.length || 1) > 1;
+  if (AI.poseReady && now - poseLast > (S.pose ? (two ? 900 : 420) : 1300)) { // people
     poseLast = now;
     try {
-      const ls = AI.people(aiFrame()) || [];
+            // the thorough look (is it really a person, are there two?) costs more: with a solo pose only now and then
+      const ls = AI.people(aiFrame(), !S.pose || two || lookTurn++ % 6 === 0) || [];
       S.people = ls.length;
       if (ls.length) { // head to feet of everyone in view
         const top = Math.min(...ls.map(l => l[0].y - 0.9 * Math.abs(l[11].y - l[0].y))), bot = Math.max(...ls.map(l => Math.max(l[27].y, l[28].y))), feet = ls.every(l => Math.max(l[27].visibility ?? 1, l[28].visibility ?? 1) > 0.5 && Math.max(l[27].y, l[28].y) < 0.985);

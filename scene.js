@@ -47,14 +47,14 @@ function personP(src, l, M = window.SIGHTLINE_PERSON_MODEL) {
 }
 /** Everyone clearly in view: [landmarks, …]. If only one is found, look again at the left and right part: people who touch are easily taken for one. */
 const part = document.createElement('canvas');
-function people(src) {
-  const found = bodies(src);
-  return found && found.filter(l => personP(src, l) > 0.5);
+function people(src, deep = true) {
+  const found = bodies(src, deep);
+  return found && (deep ? found.filter(l => personP(src, l) > 0.5) : found);
 }
-function bodies(src) {
+function bodies(src, deep = true) {
   if (!poser) return null;
   const W = src.width, H = src.height, out = poser.detect(src).landmarks.filter(sure);
-  if (out.length !== 1) return out;
+  if (!deep || out.length !== 1) return out;
   for (const f of [0, 0.4]) {
     part.width = Math.round(W * 0.6); part.height = H; part.getContext('2d').drawImage(src, W * f, 0, W * 0.6, H, 0, 0, part.width, H);
     for (const l of poser.detect(part).landmarks.filter(sure)) { const q = l.map(o => ({ ...o, x: f + o.x * 0.6 })); if (!out.some(o => near(o, q, 0.45))) out.push(q); }
