@@ -800,17 +800,19 @@ function describe(M, b, kind) {
     line = [clamp(cx - dx * k, 0.04, 0.96), clamp(cy - dy * k, 0.04, 0.96), clamp(cx + dx * k, 0.04, 0.96), clamp(cy + dy * k, 0.04, 0.96)];
   }
   const warm = r - bl > 38 && L > 95, golden = warm && L > 120;
-  const glints = sd > 50 && r - bl > 28 && L > 70 && L < 175; // bright sparkles on darker ground: sun on water
+  const place = S.scene && S.scene.id, glints = (!place || ['sea', 'sunset', 'water'].includes(place)) && sd > 50 && r - bl > 28 && L > 70 && L < 175; // bright sparkles on darker ground: sun on water
   const lit = L - outL > 16, moody = L < 70, windowed = L - outL > 28 && kind !== 'shot';
   const sky = colourName(r, g, bl) === 'blue' && L > 110;
   const green = g > r + 8 && g > bl + 8;
   let name;
   if (kind === 'detail') {
     const ring = colourName(r, g, bl), cc = colourName(core[0], core[1], core[2]);
-    name = windowed ? 'bright opening' : ring === 'blue' && cc !== 'blue' ? `${cc} against the sky` : cc !== ring ? `${cc} on ${ring}` : `${cc} detail`;
+    name = windowed ? 'bright opening' : ring === 'blue' && cc !== 'blue' ? `${cc} against the sky` : cc !== ring && !['dark', 'grey', 'white'].includes(cc) ? `${cc} detail` : 'small detail';
   } else {
     const adj = glints ? '' : golden ? 'golden' : lit ? 'lit' : moody ? 'moody' : sd > 62 ? 'bold' : sd < 25 ? 'soft' : '';
-    const noun = lineType === 'diagonal' ? 'diagonal edge' : lineType === 'horizon' ? 'horizon' : lineType === 'vertical' ? 'tall lines' : sky ? 'sky' : green ? 'greenery' : 'scene';
+    const noun = lineType === 'diagonal' ? 'diagonal edge' : lineType === 'horizon' ? 'horizon' : lineType === 'vertical' ? 'tall lines' : sky ? 'sky' : green ? 'greenery' : 'best frame';
+    const own = place && window.SightlineCoach.SHOT[place];
+    if (own) { const how = own[1]; return { name: (glints ? 'golden ' : adj === 'golden' || adj === 'moody' ? adj + ' ' : '') + own[0], tip: glints ? 'Zoom in close; a little darker keeps the glow' : how, line, ev: glints ? -0.7 : golden ? -0.3 : 0 }; }
     name = glints ? 'golden glints' : (adj ? adj + ' ' : '') + noun;
   }
   const light = golden ? 'beautiful light' : lit ? 'nice light on it' : moody ? 'low light' : null;

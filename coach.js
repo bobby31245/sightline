@@ -17,6 +17,12 @@ const SCENES = {
   wall: { name: 'Plain wall', view: .15, solo: .82, couple: .6, props: ['wall', 'ledge'], f: ['w-flatwall', 'w3-profile', 'w-hip'], m: ['m-flatwall', 'm3-armhead', 'm3-handsback'], c: ['c3-corner', 'c3-backs', 'c3-temple', 'c-backtoback'], ideas: ['i-shadow'] },
   room: { name: 'Indoors', view: .36, solo: .64, couple: .56, props: ['ledge', 'wall'], f: ['w-chin', 'w3-cafecheek', 'w3-cafesip', 'w3-cafechair', 'w3-kneehug', 'w-sidesit'], m: ['m3-chair', 'm3-cafethink', 'm3-cafeback', 'm3-cap', 'm-armsout', 'm-elbows'], c: ['c-leanin', 'c3-cafeclose', 'c3-cafetalk', 'c3-temple', 'c-picnic'], ideas: ['i-frame', 'i-layers'] }
 };
+/** What to call a good crop here, and one tip for it. */
+const SHOT = {
+  sunset: ['sunset', 'Expose for the sky, let the land go dark'], sea: ['sea view', 'Keep the horizon level and off the middle'], hills: ['mountain view', 'Stack the ridges, leave some sky'],
+  water: ['reflection', 'Get low and put the waterline on a third'], forest: ['forest light', 'Let the path or a trunk lead in'], stairs: ['steps', 'Let the steps run from corner to corner'],
+  door: ['doorway', 'Stand straight in front, keep the frame upright'], alley: ['alley lines', 'Centre the far end and hold straight'], street: ['street scene', 'Wait for one person to walk in'],
+  wall: ['wall texture', 'Fill the frame, keep it square'], room: ['cosy corner', 'Shoot toward the window light, from the side'] };
 /**
  * The scene we are sure enough about, or null. probs: [{ id, p }, …] best first.
  * Places overlap (a sunset over the sea), so a strong second one counts too: `also`, and both in the name.
@@ -163,5 +169,5 @@ function poseFrom(found, aspect, sex, id, name) {
   const seated = r.some(o => o.knee > 58);
   return { id, name, tags: ['mine', figs.length === 2 ? 'couples' : figs.length > 2 ? 'friends' : figs[0].g === 'm' ? 'men' : 'women'].concat(seated ? ['sitting'] : []), figs, whole: r.every(o => o.whole), seated };
 }
-window.SightlineCoach = { selfieAdvice, poseFrom, figureFrom, angleAdvice, query, links, SCENES, sceneOf, posesFor, advise, match, matchOne, TUNE, GOOD, personLimbs };
+window.SightlineCoach = { SHOT, selfieAdvice, poseFrom, figureFrom, angleAdvice, query, links, SCENES, sceneOf, posesFor, advise, match, matchOne, TUNE, GOOD, personLimbs };
 })();
