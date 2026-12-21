@@ -121,13 +121,12 @@ and posts its log to a small local server. Use a server with HTTP/1.1 keep-alive
 
 About 1,400 Pinterest photos were downloaded by a script. That is more than "a handful of pages": don't repeat it. The everyday photos came from Wikimedia Commons, slowly, through its API. None of them are in the repo.
 
-## Publishing (still to do by the owner)
+## Publishing
 
-The repo `bobby31245/sightline` is **private**, so GitHub Pages isn't on yet. The owner must:
-
-1. Settings → General → Danger Zone → Change visibility → **Public** (free Pages needs it).
-2. Settings → Pages → Deploy from a branch → `main` / `(root)` → Save.
-3. On the iPhone, open `https://bobby31245.github.io/sightline/` in Safari, then Share → **Add to Home Screen**.
+The repo is public since 21 December 2026, and GitHub Pages serves `main` / `(root)` at `https://bobby31245.github.io/sightline/`.
+Every push to `main` goes live within a minute or two, so test first and bump `VERSION` in `sw.js`.
+On the iPhone: open that address in Safari, then Share → **Add to Home Screen**. The first start downloads about 40 MB of AI models.
+v25 was checked on the public address in headless Chrome (all files present, AI loads, offline cache filled), not yet on a real iPhone.
 
 ## Why this moved to the laptop
 
