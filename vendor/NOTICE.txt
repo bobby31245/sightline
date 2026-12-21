@@ -1,6 +1,6 @@
 Third-party files in this folder, unchanged, licensed under the Apache License 2.0 (see LICENSE):
 - vision_bundle.mjs, wasm/: MediaPipe Tasks Vision 0.10.18, Copyright The MediaPipe Authors (npm @mediapipe/tasks-vision)
-- models/mobilenet_v3_small.tflite, models/pose_landmarker_lite.task, models/blaze_face_short_range.tflite: MediaPipe models by Google
+- models/mobilenet_v3_small.tflite, models/pose_landmarker_lite.task, models/blaze_face_short_range.tflite, models/efficientdet_lite0_int8.tflite: MediaPipe models by Google
 
 Licensed under the MIT License (see ort/LICENSE, same text; Copyright (c) Microsoft Corporation):
 - ort/: ONNX Runtime Web 1.20.1 (npm onnxruntime-web), unchanged

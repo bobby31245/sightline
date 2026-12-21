@@ -6,7 +6,7 @@
    Loaded in the background after the camera starts. Nothing is sent anywhere; without it the app works as before. */
 (() => {
 const BASE = new URL('.', document.currentScript.src).href;
-let vision, files, embedder, poser, facer;
+let vision, files, embedder, poser, facer, finder;
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 // a dropped connection shouldn't switch the AI off for good: try a few times (a failed import needs a new address)
 async function retry(fn, n = 4) { for (let i = 0; ; i++) try { return await fn(i); } catch (e) { if (i >= n - 1) throw e; await sleep(600 * (i + 1)); } }
@@ -54,6 +54,15 @@ function withExtra(base, ext) {
   return base.map(b => ({ id: b.id, p: b.p * (1 - k) })).concat(X.map(id => ({ id, p: k && id === top.id ? k : 0 }))).sort((a, b) => b.p - a.p);
 }
 /** Where is this, and who is in it: { places: [{ id, p }…], who: [{ id: 'none' | 'solo' | 'couple' | 'group', p }…] or null }. */
+/** What the people in a photo sit on, best guess first: [{ id: 'sofa' | 'chair' | 'floor' | 'none' | …, p }…], and how many there are. found: from photoPeople. */
+async function seatOf(img, found) {
+  loadPlace(); for (let i = 0; i < 60 && clipState === 'loading'; i++) await sleep(200);
+  if (clipState !== 'ready') return null;
+  const W = img.naturalWidth || img.width, H = img.naturalHeight || img.height, L = found.flatMap(f => f.lm).filter(p => (p.visibility ?? 1) > 0.3), xs = L.map(p => p.x * W), ys = L.map(p => p.y * H);
+  const cx = (Math.min(...xs) + Math.max(...xs)) / 2, cy = (Math.min(...ys) + Math.max(...ys)) / 2, side = Math.min(Math.max(W, H), Math.max(Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys)) * 1.35);
+  const x = Math.max(0, Math.min(W - Math.min(side, W), cx - side / 2)), y = Math.max(0, Math.min(H - Math.min(side, H), cy - side / 2)), v = await clipEmbed(img, x, y, Math.min(side, W), Math.min(side, H));
+  return { seat: classify(v, window.SIGHTLINE_SEAT_MODEL), who: classify(v, window.SIGHTLINE_WHO_MODEL) };
+}
 async function place(src) {
   if (clipState === 'ready' && window.SIGHTLINE_PLACE_MODEL) { const v = await clipEmbed(src); return { places: withExtra(classify(v, window.SIGHTLINE_PLACE_MODEL), classify(v, window.SIGHTLINE_EXTRA_MODEL)), who: classify(v, window.SIGHTLINE_WHO_MODEL) }; }
   return { places: clipState === 'failed' && embedder ? classify(embed(src)) : [], who: null };
@@ -91,6 +100,15 @@ function people(src, deep = true) {
   let found = bodies(src, deep);
   if (found && deep) { found = found.filter(l => personP(src, l) > 0.5); if (found.length === 1 && facesAt(src, found[0]) > 1) found.count = 2; }
   return found; // count: 2 when a second face shows somebody whose body wasn't found (a tight hug)
+}
+/** Furniture and cars in view, best first: [{ kind: 'sofa' | 'chair' | 'bench' | 'bed' | 'car', p, x, y, w, h }] as shares of the picture. */
+const THINGS = { couch: 'sofa', chair: 'chair', bench: 'bench', bed: 'bed', car: 'car' };
+let loadingO;
+const loadObjects = () => loadingO || (loadingO = make('ObjectDetector', 'efficientdet_lite0_int8.tflite', { scoreThreshold: 0.45, maxResults: 12 }).then(d => finder = d));
+function objects(src) {
+  if (!finder) return null;
+  const W = src.naturalWidth || src.width, H = src.naturalHeight || src.height;
+  return finder.detect(src).detections.map(d => { const c = d.categories[0], b = d.boundingBox; return { kind: THINGS[c.categoryName], p: c.score, x: b.originX / W, y: b.originY / H, w: b.width / W, h: b.height / H }; }).filter(o => o.kind).sort((a, b) => b.p * Math.sqrt(b.w * b.h) - a.p * Math.sqrt(a.w * a.h));
 }
 /** How many faces there are around one body. Two people in a hug look like one body, but often still show two faces. */
 const fc = document.createElement('canvas'); fc.width = fc.height = 256;
@@ -132,5 +150,5 @@ function photoPeople(img, max = 3) {
   out.sort((a, b) => tall(b) - tall(a));
   return out.filter(o => tall(o) > tall(out[0]) * 0.5).slice(0, max);
 }
-window.SightlineScene = { loadPlace, place, clipEmbed, get placeState() { return clipState; }, framing, get canFrame() { return !!embedder && !!window.SIGHTLINE_CROP_MODEL; }, photoPeople, loadFace, facesAt, bodies, bodyCrop, loadScene, loadPose, embed, classify, people, get ready() { return !!embedder; }, get poseReady() { return !!poser; } };
+window.SightlineScene = { seatOf, loadObjects, objects, get canFind() { return !!finder; }, loadPlace, place, clipEmbed, get placeState() { return clipState; }, framing, get canFrame() { return !!embedder && !!window.SIGHTLINE_CROP_MODEL; }, photoPeople, loadFace, facesAt, bodies, bodyCrop, loadScene, loadPose, embed, classify, people, get ready() { return !!embedder; }, get poseReady() { return !!poser; } };
 })();

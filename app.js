@@ -1017,11 +1017,12 @@ requestAnimationFrame(loop);
 const Coach = window.SightlineCoach, AI = window.SightlineScene;
 const aiCv = mkCanvas(240, 320);
 S.scene = null; S.people = 0; S.match = null;
-let placing = false, lookTurn = 0, aiProb = null, aiLast = 0, poseLast = 0, sceneHits = 0;
+const objCv = mkCanvas(360, 480);
+let objLast = 0, placing = false, lookTurn = 0, aiProb = null, aiLast = 0, poseLast = 0, sceneHits = 0;
 function loadAI() { // after the camera runs, so the viewfinder never waits for it
   if (loadAI.on || !AI) return; loadAI.on = true;
   setTimeout(() => AI.loadPlace(), 300);
-  setTimeout(() => AI.loadScene().then(() => AI.loadPose()).then(() => AI.loadFace()).catch(e => { console.warn('AI unavailable', e); }), 900);
+  setTimeout(() => AI.loadScene().then(() => AI.loadPose()).then(() => AI.loadFace()).then(() => AI.loadObjects()).catch(e => { console.warn('AI unavailable', e); }), 900);
 }
 function aiFrame() {
   const V = S.view, h = Math.round(240 / ratio()); if (aiCv.height !== h) aiCv.height = h;
@@ -1047,6 +1048,14 @@ function aiStep(now) {
       S.match = m ? { score: S.match ? lerp(S.match.score, m.score, 0.5) : m.score, hint: m.hint } : null;
     } catch (e) { poseLast = now + 5000; }
     drawMatch(); if (S.live.on) drawAdvice(); drawAngle(); return;
+  }
+  if (AI.canFind && S.live.on && !S.sug && !S.pose && now - objLast > 2600 && (S.speed || 0) < 0.02) { // something to sit on or lean against
+    objLast = now;
+    try {
+      const V = S.view, h = Math.round(360 / ratio()); if (objCv.height !== h) objCv.height = h; ctx2d(objCv).drawImage(video, V.x, V.y, V.w, V.h, 0, 0, 360, h);
+      S.things = AI.objects(objCv).filter(o => o.p > 0.5 && o.h > 0.1); S.thingsAt = now; S.thingsM = motion().slice(); S.thingsV = { ...V };
+    } catch (e) { objLast = now + 8000; }
+    return;
   }
   if (!placing && S.live.on && !S.sug && now - aiLast > 1100 && (S.speed || 0) < 0.03) { // place
     aiLast = now; placing = true;
@@ -1146,6 +1155,15 @@ function liveAnalyze() {
         const hh = B.h * V.h, ww = hh * (kind === 'solo' ? 0.36 : 0.74);
         got = { kind, r: { x: V.x + B.cx * V.w - ww / 2, y: V.y + Math.max(0, B.top) * V.h, w: ww, h: hh }, q: 0.9, poseId: spotPoseId(kind) };
       }
+      const T = S.things && performance.now() - S.thingsAt < 7000 ? S.things : [];
+      if (!got && !S.people) for (const o of T) { // a real sofa, chair, bench, bed or car: the pose goes right on it
+        if (o.kind === 'car' && !(S.scene && S.scene.id === 'car')) continue; // not against cars in the street
+        const id = thingPose(o.kind, kind); if (!id) continue;
+        const U = S.thingsV, bx = objectBox(POSES.find(p => p.id === id), { x: o.x, y: o.y * U.h / U.w, w: o.w, h: o.h * U.h / U.w }, U.h / U.w); // in shares of the picture's width
+        const vis = visibleShare(bx, { x: 0, y: 0, w: 1, h: U.h / U.w }); if (vis < 0.55 || bx.h < 0.2) continue;
+        const b2 = { x: U.x + o.x * U.w, y: U.y + o.y * U.h, w: o.w * U.w, h: o.h * U.h };
+        got = { kind, r: shifted({ x: U.x + bx.x * U.w, y: U.y + bx.y * U.w, w: bx.w * U.w, h: bx.h * U.w }, S.thingsM, m), q: 0.95, poseId: id, thing: { kind: o.kind, box: shifted(b2, S.thingsM, m) } }; break;
+      }
       if (!got) for (const pr of props) { // scenery first: something to lean on or sit on
         if (pr === used || (S.scene && !S.scene.props.includes(pr.type))) continue; // no ledges in the waves, no walls in the sky
         const id = propPoseId(pr.type, kind), bx = placeOnProp(M, pr, id, props.horizon);
@@ -1170,8 +1188,8 @@ function liveAnalyze() {
       best.r = lerpRect(shifted(best.r, best.t0, m), f.r, 0.35); best.t0 = m;
       best.conf = Math.min(1, best.conf + 0.34); best.hit = true;
       if (f.name) { best.name = f.name; best.tip = f.tip; best.line = f.line; best.ev = f.ev; }
-      if (f.pa) best.pa = f.pa;
-    } else L.cands.push({ id: L.nextId++, kind: f.kind, r: f.r, t0: m, conf: 0.34, hit: true, name: f.name, tip: f.tip, line: f.line, ev: f.ev, poseId: f.poseId, flip: f.flip, prop: f.prop, pa: f.pa });
+      if (f.pa) best.pa = f.pa; best.thing = f.thing;
+    } else L.cands.push({ id: L.nextId++, kind: f.kind, r: f.r, t0: m, conf: 0.34, hit: true, name: f.name, tip: f.tip, line: f.line, ev: f.ev, poseId: f.poseId, flip: f.flip, prop: f.prop, pa: f.pa, thing: f.thing });
   }
   for (const c of L.cands) if (!c.hit) c.conf -= 0.2;
   L.cands = L.cands.filter(c => c.conf > 0 && L.kinds[c.kind] && !(S.pose && (c.kind === 'solo' || c.kind === 'couple')));
@@ -1184,6 +1202,13 @@ function rateStep() {
     L.best = pick(J.C.filter(c => !c.detail), 2, 'shot').concat(pick(J.C.filter(c => c.detail), 1, 'detail')); L.bestAt = performance.now();
   } catch (e) { console.warn(e); }
   L.job = null; L.jobAt = performance.now(); return false;
+}
+const THING_LABEL = { sofa: 'Sit on the sofa', chair: 'Take the chair', bench: 'Sit on the bench', bed: 'Sit on the bed', car: 'Lean on the car' };
+const thingPoses = (thing, n) => POSES.filter(p => p.on && p.on[0] === thing && p.figs.length === n && !p.frame && !p.tags.includes('mine'));
+function thingPose(thing, kind) { // your own last pick if it fits, otherwise one for the last figure you used
+  const L = thingPoses(thing, kind === 'solo' ? 1 : 2), last = POSES.find(p => p.id === store.get('pose', null)), g = last && last.figs.length === 1 ? last.figs[0].g : 'f';
+  const easy = L.filter(p => !/turned/.test(p.id)); // turning the chair around is for later
+  return (L.find(p => last && p.id === last.id) || easy.find(p => p.figs.length > 1 || p.figs[0].g === g) || L[0] || {}).id;
 }
 function spotPoseId(kind) {
   const last = store.get('pose', null), p = last && POSES.find(p => p.id === last);
@@ -1236,7 +1261,7 @@ function renderLive() {
       else {
         const id = c.poseId || spotPoseId(c.kind); el.dataset.pose = id;
         el.className = 'spot' + (c.prop ? ' prop' : '');
-        el.innerHTML = `<img src="${poseURL(POSES.find(p => p.id === id), c.flip)}" alt=""><b>${c.prop ? PROP_LABEL[c.prop] : c.kind === 'solo' ? 'Solo spot' : 'Couple spot'}</b>`;
+        el.innerHTML = `<img src="${poseURL(POSES.find(p => p.id === id), c.flip, !!c.thing)}" alt=""><b>${c.thing ? THING_LABEL[c.thing.kind] : c.prop ? PROP_LABEL[c.prop] : c.kind === 'solo' ? 'Solo spot' : 'Couple spot'}</b>`;
         el.setAttribute('aria-label', c.kind === 'solo' ? 'Place one person here' : 'Place a couple here');
       }
       liveEl.appendChild(el);
@@ -1277,12 +1302,14 @@ liveEl.addEventListener('click', e => {
     S.pose.flip = !!c.flip;
     // remember the spot, so other poses can be tried in exactly the same place
     S.poseCtx = { kind: c.kind, prop: c.prop, pa: c.pa, box: pb, flip: !!c.flip };
+    if (c.thing) { const b = shifted(c.thing.box, c.t0); S.poseCtx.thing = { kind: c.thing.kind, box: { x: (b.x - V.x) * s, y: (b.y - V.y) * s, w: b.w * s, h: b.h * s } }; }
     showPoseIdeas();
     S.pose.x = (pb.x + pb.w / 2) / S.vfW; S.pose.y = (pb.y + pb.h / 2) / S.vfH; S.pose.h = pb.h / S.vfH;
     store.set('poseState', { x: S.pose.x, y: S.pose.y, h: S.pose.h });
     placePose();
     S.live.cands = S.live.cands.filter(c => c.kind === 'shot' || c.kind === 'detail');
-    if (c.prop) toast({ wall: 'Lean the shoulder on the wall, like the figure.', ledge: 'Sit on the ledge where the figure sits.', rail: 'Lean on the rail where the hands are.' }[c.prop] + ' Pick another pose in the row below.', 3400);
+    if (c.thing) toast('Sit or lean like the figure. Pick another pose in the row below.', 3200);
+    else if (c.prop) toast({ wall: 'Lean the shoulder on the wall, like the figure.', ledge: 'Sit on the ledge where the figure sits.', rail: 'Lean on the rail where the hands are.' }[c.prop] + ' Pick another pose in the row below.', 3400);
     else toast(c.kind === 'solo' ? 'Stand them on the figure. Swipe the row below for other poses.' : 'Put the couple where the figures are. Tap the pose icon to change the pose.', 3200);
   }
 });
@@ -1412,7 +1439,7 @@ syncTop(); syncLive();
 /* =========================================================
    Poses: a see-through mannequin to copy
    ========================================================= */
-const { POSES, CATS, poseURL, poseBounds, poseLimbs, placeFigs } = window.SightlinePoses;
+const { POSES, CATS, poseURL, poseBounds, poseLimbs, placeFigs, objectBox } = window.SightlinePoses;
 const { IDEAS, ideaURL } = window.SightlineIdeas;
 const poseLayer = $('#poseLayer');
 let poseCat = 'all';
@@ -1422,6 +1449,7 @@ function setPose(id) {
   if (!p) { clearPose(); return; }
   const saved = store.get('poseState', null);
   S.pose = { id, x: saved?.x ?? 0.5, y: saved?.y ?? 0.52, h: saved?.h ?? 0.9, flip: false, op: store.get('poseOp', 60) };
+  if (p.frame) Object.assign(S.pose, { x: 0.5, y: 0.5, h: 1 }); // its own edges are the edges of the picture
   store.set('pose', id);
   poseLayer.innerHTML = `<img src="${poseURL(p)}" alt="" draggable="false">`;
   poseLayer.hidden = false; $('#poseBar').hidden = false; $('#poseBtn').classList.add('on');
@@ -1434,9 +1462,9 @@ function ideasForSpot(ctx) {
   const n = ctx.kind === 'couple' ? 2 : 1;
   const last = POSES.find(p => p.id === store.get('pose', null));
   const g = last && last.figs.length === 1 ? last.figs[0].g : null;
-  let list = POSES.filter(p => p.figs.length === n && (ctx.prop ? p.fit === ctx.prop : !p.fit && !p.tags.includes('selfie')));
+  let list = ctx.thing ? thingPoses(ctx.thing.kind, n) : POSES.filter(p => p.figs.length === n && (ctx.prop ? p.fit === ctx.prop : !p.fit && !p.on && !p.frame && !p.tags.includes('selfie')));
   if (g && n === 1) list = list.filter(p => p.figs[0].g === g).concat(list.filter(p => p.figs[0].g !== g));
-  if (S.scene && !ctx.prop) { // poses that suit this kind of place come first
+  if (S.scene && !ctx.prop && !ctx.thing) { // poses that suit this kind of place come first
     const fit = Coach.posesFor(S.scene, n === 2 ? 'couple' : 'solo', g || 'f').map(id => POSES.find(p => p.id === id)).filter(p => p && p.figs.length === n);
     list = fit.concat(list.filter(p => !fit.includes(p)));
   }
@@ -1445,6 +1473,7 @@ function ideasForSpot(ctx) {
 function refitPose(id) {
   const ctx = S.poseCtx, p = POSES.find(q => q.id === id); if (!ctx || !p || !S.pose) return;
   let box = null, flip = ctx.flip;
+  if (ctx.thing && p.on && p.on[0] === ctx.thing.kind) { const r = objectBox(p, ctx.thing.box, S.vfH); box = poseBoxFor(id, r.x, r.y, r.w, r.h); }
   if (ctx.prop && ctx.pa) { // same wall, ledge or rail: let the new pose find its own contact point
     const { pr, w, h, hz, bx } = ctx.pa, k = ctx.box.w / bx.w, ox = ctx.box.x - bx.x * k, oy = ctx.box.y - bx.y * k;
     const nb = placeOnProp({ w, h }, pr, id, hz);
@@ -1467,7 +1496,7 @@ function showPoseIdeas() {
   if (!ctx || !S.pose) { el.hidden = true; return; }
   const list = ideasForSpot(ctx);
   if (list.length < 2) { el.hidden = true; return; }
-  el.innerHTML = `<span>${ctx.prop ? { wall: 'Wall poses', ledge: 'Ledge poses', rail: 'Rail poses' }[ctx.prop] : ctx.kind === 'couple' ? 'Couple poses' : 'Poses'}</span>` +
+  el.innerHTML = `<span>${ctx.thing ? { sofa: 'Sofa poses', chair: 'Chair poses', bench: 'Bench poses', bed: 'Bed poses', car: 'Car poses' }[ctx.thing.kind] : ctx.prop ? { wall: 'Wall poses', ledge: 'Ledge poses', rail: 'Rail poses' }[ctx.prop] : ctx.kind === 'couple' ? 'Couple poses' : 'Poses'}</span>` +
     list.map(p => `<button data-pose="${p.id}" class="${p.id === S.pose.id ? 'on' : ''}" aria-label="${p.name}"><img src="${poseURL(p)}" alt="" draggable="false"></button>`).join('') +
     `<button class="x" aria-label="Hide pose ideas">✕</button>`;
   el.hidden = false;
@@ -1493,7 +1522,7 @@ function placePose() {
   poseLayer.style.width = w + 'px'; poseLayer.style.height = h + 'px';
   poseLayer.style.transform = `translate3d(${P.x * S.vfW - w / 2}px, ${P.y * S.vfH - h / 2}px, 0)`;
   // mirrored poses are drawn mirrored (a CSS flip spoils the lighting filter in some browsers)
-  const img = poseLayer.firstChild, want = poseURL(POSES.find(p => p.id === P.id), P.flip);
+  const img = poseLayer.firstChild, PP = POSES.find(p => p.id === P.id), want = poseURL(PP, P.flip, !!(S.poseCtx && S.poseCtx.thing && PP.on && PP.on[0] === S.poseCtx.thing.kind));
   if (img && img.getAttribute('src') !== want) img.setAttribute('src', want);
   poseLayer.style.opacity = P.op / 100;
 }
@@ -1509,10 +1538,14 @@ async function copyPose(file) {
     await AI.loadPose(); await AI.loadFace().catch(() => {});
     const found = AI.photoPeople(img) || [];
     if (!found.length) { close(); sheet('<h3>No clear pose found</h3><p>Pick a photo where the whole person is easy to see, without a collage or text over it.</p><button class="btn" data-x>OK</button>', (c, x) => { c.querySelector('[data-x]').onclick = x; }); return; }
+    const look = await AI.seatOf(img, found).catch(() => null), p = id => look.who.find(w => w.id === id).p;
+    if (look && found.length === 2 && p('solo') > 0.8) found.length = 1; // a second body where there's only one person
+    const knees = found.map(o => Coach.figureFrom(o.lm, o.wl, img.naturalWidth / img.naturalHeight)), sits = knees.some(k => k.knee > 50 || !k.whole) || (look && look.seat[0].p > 0.7);
+    let seat = look && sits ? look.seat[0].id : 'none';
     const hug = found.length === 1 && AI.facesAt(img, found[0].lm) > 1;
     const asp = img.naturalWidth / img.naturalHeight, id = 'mine-' + Date.now().toString(36), n0 = POSES.filter(p => p.tags.includes('mine')).length + 1;
     let sex = found.map((_, i) => found.length === 1 ? 'f' : i % 2 ? 'm' : 'f'), pose;
-    const build = () => { pose = placeFigs(Coach.poseFrom(found, asp, sex, id, `My pose ${n0}`)); };
+    let turn = 0; const build = () => { pose = placeFigs(Coach.poseFrom(found, asp, sex, id + (turn++ ? '-' + turn : ''), `My pose ${n0}`, seat)); };
     const draw = () => {
       build();
       sheet(`<h3>Copy this pose?</h3><div class="copyRow"><img src="${url}" alt="Your photo"><img src="${poseURL(pose)}" alt="The pose"></div>
@@ -1520,9 +1553,11 @@ async function copyPose(file) {
         ${pose.whole ? '' : '<p>The legs aren’t fully in the photo, so they’re a guess.</p>'}
         <div class="segRow">${sex.map((g, i) => `<button data-g="${i}">${sex.length > 1 ? ['Left', 'Middle', 'Right'][sex.length === 2 && i ? 2 : i] + ': ' : ''}${g === 'f' ? 'Woman' : 'Man'}</button>`).join('')}</div>
         ${found.length === 1 ? `<button class="linkTxt" data-two>${hug ? 'Show couple poses' : 'Two people in your photo?'}</button>` : ''}
+        <div class="seatRow">${[['none', 'Nothing'], ['sofa', 'Sofa'], ['chair', 'Chair'], ['stool', 'Stool'], ['bench', 'Bench'], ['bed', 'Bed'], ['brick', 'Wall'], ['sill', 'Window'], ['floor', 'Floor']].map(([k, n]) => `<button data-seat="${k}" class="${k === (seat === 'steps' ? 'none' : seat) ? 'on' : ''}">${n}</button>`).join('')}</div>
         <button class="btn" data-ok>Use this pose</button><button class="btn ghost" data-no>Cancel</button>`, (c, x) => {
         const done = () => { x(); URL.revokeObjectURL(url); };
         c.querySelectorAll('[data-g]').forEach(b => { b.onclick = () => { const i = +b.dataset.g; sex[i] = sex[i] === 'f' ? 'm' : 'f'; draw(); }; });
+        c.querySelectorAll('[data-seat]').forEach(b => { b.onclick = () => { seat = b.dataset.seat; draw(); }; });
         const two = c.querySelector('[data-two]');
         if (two) two.onclick = () => { done(); openPoses('couples'); toast('People who hold each other tight can look like one person. Pick the couple pose that comes closest.', 4200); };
         c.querySelector('[data-no]').onclick = done; $('#sheet').onclick = e => { if (e.target.id === 'sheet') done(); };
@@ -1540,9 +1575,10 @@ $('#poseFile').onchange = e => { const f = e.target.files[0]; e.target.value = '
 $('#poseCopy').onclick = () => $('#poseFile').click();
 /* the first tab holds poses for the place in view; couples come first when two people are in view */
 function hereList() {
-  if (!S.scene) return [];
-  const solo = Coach.posesFor(S.scene, 'solo', 'f'), two = Coach.posesFor(S.scene, 'couple'), ids = S.people === 2 ? two.concat(solo) : solo.slice(0, 3).concat(two.slice(0, 3), solo.slice(3), two.slice(3));
-  return [...new Set(ids)].map(id => POSES.find(p => p.id === id)).filter(Boolean);
+  const seen = S.things && performance.now() - S.thingsAt < 20000 && S.things.find(t => t.kind !== 'car' || (S.scene && S.scene.id === 'car')), on = seen ? POSES.filter(p => p.on && p.on[0] === seen.kind && !p.frame && !p.tags.includes('mine')) : [];
+  const solo = S.scene ? Coach.posesFor(S.scene, 'solo', 'f') : [], two = S.scene ? Coach.posesFor(S.scene, 'couple') : [], ids = S.people === 2 ? two.concat(solo) : solo.slice(0, 3).concat(two.slice(0, 3), solo.slice(3), two.slice(3));
+  const close = ['w5-facehands', 'm5-collar', 'c5-wrapped', 'w5-over', 'm5-edge', 'w5-nohead']; // half in frame works anywhere
+  return !S.scene && !on.length ? [] : [...new Set(on.map(p => p.id).concat(ids, close))].map(id => POSES.find(p => p.id === id)).filter(Boolean);
 }
 let hereKey = '';
 function openPoses(cat) {
@@ -1593,9 +1629,10 @@ $('#poseGrid').onclick = e => {
   const idea = e.target.closest('[data-idea]');
   if (idea) { applyIdea(idea.dataset.idea); return; }
   const b = e.target.closest('[data-pose]'); if (!b) return;
+  S.poseCtx = null; $('#poseIdeas').hidden = true; // picked from the list: no longer tied to a spot
   setPose(b.dataset.pose);
   backToCamera();
-  toast('Drag to move the pose. Pinch to resize it.', 2400);
+  toast(POSES.find(p => p.id === b.dataset.pose)?.frame ? 'Come close: the edges of the picture crop the figure on purpose.' : 'Drag to move the pose. Pinch to resize it.', 2800);
 };
 $('#posesBack').onclick = () => backToCamera();
 

@@ -343,3 +343,5 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--y); outline-off
 #live[data-focus="view"] .spot b { background: rgba(255,255,255,.78); }
 #live[data-focus="solo"] .cand.detail, #live[data-focus="couple"] .cand.detail, #live[data-focus="group"] .cand.detail { visibility: hidden; }
 #live .spot img { transition: opacity .25s; }
+.seatRow { display: flex; gap: 6px; width: 100%; overflow-x: auto; padding: 2px 0; scrollbar-width: none; } .seatRow::-webkit-scrollbar { display: none; }
+.seatRow button { flex: none; min-height: 40px; padding: 0 14px; border-radius: 12px; background: var(--card2); color: #d1d1d6; font-size: 14px; font-weight: 600; } .seatRow button.on { background: #fff; color: #111; }
