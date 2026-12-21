@@ -436,6 +436,35 @@ const POSES = [
   { id: 'w3-railback', name: 'Lean back, arms on the rail', tags: ['women', 'standing', 'side', 'view'], figs: [{ g: 'f', x: 52, y: 83, yaw: -34, bend: -8, hip: -3, head: [-18, -8, -8], al: [46, -132, 40, -120], ar: [46, 132, 40, 120], ll: [16, 0, 6, 0], lr: [22, 0, 40, 176] }] },
   { id: 'w3-hairup', name: 'Side on, hands in the hair', tags: ['women', 'standing', 'side', 'view'], figs: [{ g: 'f', x: 50, y: 82, yaw: -74, bend: -9, head: [10, -10, 0], al: [128, -22, 128, 158], ar: [132, 24, 126, -158], ll: [6, 180, 8, 180], lr: [20, 0, 34, 180] }] },
   { id: 'w3-wave', name: 'Small wave, hip out', tags: ['women', 'standing'], figs: [{ g: 'f', x: 50, y: 82, yaw: 10, hip: -5, sh: 3, head: [-6, 2, -8], al: [36, -80, 152, -80], ar: [10, 80, 14, 20], ll: [6, -80, 3, 180], lr: [10, 40, 10, 160] }] },
+  { id: 'g3-away', name: 'Three ways to look', tags: ['friends', 'standing', 'side'], figs: [
+    { g: 'f', x: 52, y: 91.8, s: 0.8, c: 'x', z: -14, yaw: 40, head: [40, 0, 0], al: [12, -80, 14, 0], ar: [12, 80, 14, 0], ll: [5, -40, 3, 180], lr: [9, 30, 5, 180] },
+    { g: 'm', x: 30, y: 87.3, s: 0.86, yaw: -50, head: [-24, 0, 0], al: [12, -80, 16, 0], ar: [14, 70, 40, 0], ll: [5, -40, 3, 180], lr: [9, 30, 5, 180] },
+    { g: 'f', x: 73, y: 88.1, s: 0.88, yaw: 62, head: [14, -4, 0], al: [14, -80, 16, 0], ar: [12, 70, 14, 0], ll: [5, -40, 3, 180], lr: [9, 30, 5, 180] }] },
+  { id: 'g3-shrug', name: 'On top of the world', tags: ['friends', 'standing', 'fun', 'view'], figs: [
+    { g: 'f', x: 50, y: 98.8, s: 0.65, yaw: 0, head: [0, -4, 0], al: [42, -88, 104, -84], ar: [42, 88, 104, 84], ll: [10, -80, 6, -80], lr: [10, 80, 6, 80] },
+    { g: 'm', x: 28, y: 93.1, s: 0.74, yaw: 12, al: [36, -84, 100, -70], ar: [38, 84, 102, 80], ll: [11, -80, 6, -80], lr: [11, 80, 6, 80] },
+    { g: 'm', x: 72, y: 93.1, s: 0.74, c: 'x', yaw: -12, al: [38, -84, 102, -80], ar: [36, 84, 100, 70], ll: [11, -80, 6, -80], lr: [11, 80, 6, 80] }] },
+  { id: 'g3-lookback', name: 'Walk off, look back', tags: ['friends', 'back', 'view'], figs: [
+    { g: 'm', x: 28, y: 88.3, s: 0.84, yaw: 172, head: [-70, 0, 0], al: [16, 0, 26, 0], ar: [18, 180, 10, 180], ll: [18, 0, 6, 0], lr: [14, 180, 36, 180] },
+    { g: 'f', x: 51, y: 88.1, s: 0.88, yaw: 186, head: [74, 0, 0], al: [18, 180, 10, 180], ar: [16, 0, 26, 0], ll: [14, 180, 36, 180], lr: [18, 0, 6, 0] },
+    { g: 'f', x: 74, y: 89.9, s: 0.84, c: 'x', yaw: 192, head: [66, 0, 0], al: [14, 0, 30, 0], ar: [16, 180, 10, 180], ll: [18, 0, 6, 0], lr: [14, 180, 34, 180] }] },
+  { id: 'g3-shoulders', name: 'Arms around, facing the view', tags: ['friends', 'back', 'view'], figs: [
+    { g: 'f', x: 26, y: 88.1, s: 0.88, yaw: 180, lean: 3, al: [76, -92, 92, -96], ar: [12, 80, 16, 0], ll: [5, -40, 3, 180], lr: [9, 30, 5, 180] },
+    { g: 'm', x: 50, y: 86.3, s: 0.88, yaw: 180, al: [74, -90, 84, -92], ar: [74, 90, 84, 92], ll: [5, -40, 3, 180], lr: [9, 30, 5, 180] },
+    { g: 'f', x: 74, y: 88.1, s: 0.88, c: 'x', yaw: 180, lean: -3, al: [12, -80, 16, 0], ar: [76, 92, 92, 96], ll: [5, -40, 3, 180], lr: [9, 30, 5, 180] }] },
+  { id: 'g3-stride', name: 'Side by side, mid-step', tags: ['friends', 'standing', 'fun'], figs: [
+    { g: 'f', x: 15, y: 93.7, s: 0.76, yaw: 14, head: [40, 0, 4], al: [20, 180, 10, 180], ar: [18, 0, 34, 0], ll: [18, 0, 6, 0], lr: [12, 180, 34, 180] },
+    { g: 'm', x: 38, y: 90.2, s: 0.8, yaw: 4, head: [34, 0, 0], al: [18, 0, 36, 0], ar: [20, 180, 10, 180], ll: [12, 180, 34, 180], lr: [18, 0, 6, 0] },
+    { g: 'f', x: 62, y: 91.8, s: 0.8, c: 'x', yaw: -4, head: [-34, 4, 0], al: [20, 180, 10, 180], ar: [18, 0, 34, 0], ll: [18, 0, 6, 0], lr: [12, 180, 34, 180] },
+    { g: 'm', x: 85, y: 91.2, s: 0.78, c: 'x', yaw: -14, head: [-36, 0, -4], al: [18, 0, 36, 0], ar: [20, 180, 10, 180], ll: [12, 180, 34, 180], lr: [18, 0, 6, 0] }] },
+  { id: 'g3-lean', name: 'Heads together', tags: ['friends', 'standing', 'fun'], figs: [
+    { g: 'm', x: 50, y: 84.4, s: 0.92, z: -8, yaw: 0, head: [0, 4, 0], al: [58, -90, 40, -60], ar: [58, 90, 40, 60], ll: [5, -40, 3, 180], lr: [9, 30, 5, 180] },
+    { g: 'f', x: 30, y: 87.2, s: 0.9, yaw: 16, lean: 9, head: [-8, 0, 12], al: [30, -80, 150, -80], ar: [30, 60, 60, 100], ll: [10, -60, 5, 0], lr: [14, 20, 8, 180] },
+    { g: 'f', x: 70, y: 87.2, s: 0.9, c: 'x', yaw: -16, lean: -9, head: [8, 0, -12], al: [30, -60, 60, -100], ar: [30, 80, 150, 80], ll: [14, -20, 8, 180], lr: [10, 60, 5, 0] }] },
+  { id: 'w3-stairup', name: 'Climb, look over the shoulder', tags: ['women', 'standing', 'stairs', 'back'], fit: 'stairs', steps: [[22, 78, 96], [14, 86, 112], [6, 94, 128]], figs: [{ g: 'f', x: 50, y: 68, s: .94, yaw: 158, head: [-74, 0, 0], al: [24, -70, 20, -40], ar: [20, 80, 40, 0], ll: [6, 180, 8, 180], lr: [48, 0, 30, 180] }] },
+  { id: 'w3-stairsit', name: 'On the steps, chin on hand', tags: ['women', 'sitting', 'stairs', 'scene'], fit: 'stairs', steps: [[20, 80, 96], [12, 88, 112], [4, 96, 128]], figs: [{ g: 'f', x: 47, y: 92, s: 1, yaw: 28, bend: 16, head: [-20, 6, 0], al: [44, -10, 40, 50], ar: [46, 0, 142, -80], ll: [70, -14, 12, 180], lr: [84, 14, 16, 0] }] },
+  { id: 'w3-doorhand', name: 'Hand high on the frame', tags: ['women', 'standing', 'door'], fit: 'door', door: [22, 80, 12], figs: [{ g: 'f', x: 54, y: 82, yaw: -14, lean: 4, hip: 4, head: [18, -4, 4], al: [12, -80, 16, 10], ar: [118, 82, 162, 60], ll: [5, -40, 3, 180], lr: [16, -30, 10, -40] }] },
+  { id: 'w3-benchside', name: 'Side on the bench, arm over the back', tags: ['women', 'sitting', 'side', 'bench', 'scene'], seat: [10, 88, 101], figs: [{ g: 'f', x: 46, y: 98, yaw: 48, bend: -4, head: [-40, 0, 0], al: [66, -150, 50, -130], ar: [40, 20, 60, -40], ll: [82, -10, 10, 0], lr: [86, 6, 26, -50] }] },
   { id: 'c3-backs', name: 'Back to back, side on', tags: ['couples', 'standing', 'side'], figs: [
     { g: 'f', x: 42, y: 83, s: .94, yaw: -88, bend: -3, head: [0, -10, 0], al: [8, 180, 14, 0], ar: [8, 180, 14, 0], ll: [8, 0, 2, 180], lr: [3, 180, 5, 180] },
     { g: 'm', x: 56, y: 81, s: .97, yaw: 88, bend: -3, head: [0, -4, 0], al: [8, 180, 22, 0], ar: [10, 170, 24, 0], ll: [3, 180, 5, 180], lr: [10, 0, 2, 180] }] },
