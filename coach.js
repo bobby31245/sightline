@@ -110,6 +110,14 @@ function angleAdvice(sceneId, kind, pitch, box) {
   if (pitch > 26 && sceneId !== 'forest') return { text: 'Tilt down a little: keep some ground in the frame' };
   return { text: 'Good angle', ok: true };
 }
+/** The front camera: from slightly above looks best. pitch: degrees that camera looks up. */
+function selfieAdvice(pitch, box) {
+  if (box && box.top < 0.02) return { text: 'Leave a little room above your head' };
+  if (pitch == null) return null;
+  if (pitch > 8) return { text: 'Hold the phone higher: from below is rarely flattering' };
+  if (pitch < -35) return { text: 'Lower the phone a little' };
+  return { text: 'Good angle', ok: true };
+}
 /** Search words for examples of this kind of photo in this kind of place. */
 const PLACE = { sunset: 'sunset', sea: 'beach', hills: 'mountains', water: 'lake', forest: 'forest', stairs: 'stairs', door: 'doorway', alley: 'old street alley', street: 'city street', wall: 'plain wall', room: 'indoor cafe' };
 const query = (sceneId, kind) => `${PLACE[sceneId] || ''} ${{ solo: 'solo photo pose', couple: 'couple photo pose', group: 'friends photo pose', view: 'photography composition' }[kind] || 'photo pose'}`.trim();
@@ -154,5 +162,5 @@ function poseFrom(found, aspect, sex, id, name) {
   const seated = r.some(o => o.knee > 58);
   return { id, name, tags: ['mine', figs.length === 2 ? 'couples' : figs.length > 2 ? 'friends' : figs[0].g === 'm' ? 'men' : 'women'].concat(seated ? ['sitting'] : []), figs, whole: r.every(o => o.whole), seated };
 }
-window.SightlineCoach = { poseFrom, figureFrom, angleAdvice, query, links, SCENES, sceneOf, posesFor, advise, match, matchOne, TUNE, GOOD, personLimbs };
+window.SightlineCoach = { selfieAdvice, poseFrom, figureFrom, angleAdvice, query, links, SCENES, sceneOf, posesFor, advise, match, matchOne, TUNE, GOOD, personLimbs };
 })();

@@ -331,7 +331,7 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--y); outline-off
 .sheetCard .btn[data-ok]:not(.danger), #exCopy { background: var(--y); color: #111; }
 #sheetCard .linkBtn { width: 100%; max-width: 340px; margin: 0; text-align: center; }
 @media (prefers-reduced-motion: reduce) { button, .pill { transition: none; } button:active { transform: none; } }
-#vf.posing #live .cand:not(.spot) { opacity: 0; pointer-events: none; } /* one thing at a time: a pose on screen hides the crop ideas */
+#vf.posing #live .cand { visibility: hidden; } /* one thing at a time: a pose on screen hides the crop ideas */
 #poseCopy { background: var(--card2); }
 /* gallery: the newest shot large, the rest beside and below it */
 #galGrid { gap: 8px; padding: 6px 14px 24px; }

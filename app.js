@@ -1042,7 +1042,7 @@ function aiStep(now) {
 let angleWas = '', angleHits = 0;
 function drawAngle() {
   const el = $('#angle'), kind = S.pose ? (POSES.find(p => p.id === S.pose.id)?.figs.length > 1 ? 'couple' : 'solo') : S.advice ? S.advice.kind : 'view';
-  const a = (S.live.on || S.pose) && !S.sug && !S.idea ? Coach.angleAdvice(S.scene && S.scene.id, kind, pitch, S.pbox) : null, t = a ? a.text : '';
+  const a = (S.live.on || S.pose) && !S.sug && !S.idea ? (S.lens === 'front' ? Coach.selfieAdvice(pitch == null ? null : -pitch, S.pbox) : Coach.angleAdvice(S.scene && S.scene.id, kind, pitch, S.pbox)) : null, t = a ? a.text : '';
   angleHits = t === angleWas ? angleHits + 1 : 0; angleWas = t;
   if (t && angleHits < 1) return; // steady for two looks before it changes
   setShown(el, !!a); if (!a) return;
