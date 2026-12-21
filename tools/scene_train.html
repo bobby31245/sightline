@@ -5,7 +5,7 @@
 const HOST = 'http://127.0.0.1:8767/', q = new URLSearchParams(location.search), out = [];
 const log = s => { out.push(s); document.getElementById('out').textContent = out.join('\n'); };
 const post = (n, b) => again(() => fetch(HOST + n, { method: 'POST', body: b, mode: 'no-cors' }));
-const { embed, classify, loadScene } = window.SightlineScene;
+let { embed, classify, loadScene } = window.SightlineScene;
 const CL = ['sunset', 'sea', 'hills', 'stairs', 'door', 'alley', 'street', 'forest', 'wall', 'water', 'room'];
 let seed = +(q.get('seed') || 1); const rnd = () => { seed = (seed * 1664525 + 1013904223) % 4294967296; return seed / 4294967296; };
 const load1 = u => new Promise(r => { const i = new Image(); i.crossOrigin = 'anonymous'; i.onload = () => r(i); i.onerror = () => r(null); i.src = HOST + u; });
@@ -47,16 +47,21 @@ const BOTH = { sea: ['sunset_0', 'sunset_1', 'sunset_2', 'sunset_3', 'sunset_4',
 (async () => {
   // Step 1, ?embed=k&of=n: embed a share of the photos and save them (emb_k.bin, emb_k.json). Step 2, ?cached=n: train.
   const t0 = performance.now(), names = await json('train.json'), fin = await json('final.json');
+  const big = q.has('big'), DIM = big ? 1280 : 1024, PRE = big ? 'embL_' : 'emb_';
   if (q.has('embed')) {
     const k = +q.get('embed'), n = +q.get('of'), all = names.map(x => ['train', 'train/' + x]).concat(CL.flatMap(c => [...Array(10).keys()].map(i => ['dev', `${c}_${i}.jpg`])), fin.map(x => ['final', 'final/' + x])).filter((_, i) => i % n === k);
-    await loadScene(); const meta = [], chunks = [];
+    if (big) { // try another embedder: ?big=1, served next to the photos
+      const v = await import('/vendor/vision_bundle.mjs'), f = await v.FilesetResolver.forVisionTasks('/vendor/wasm'), e = await v.ImageEmbedder.createFromOptions(f, { baseOptions: { modelAssetPath: HOST + 'big/mobilenet_v3_large.tflite', delegate: 'CPU' }, runningMode: 'IMAGE', l2Normalize: true });
+      embed = c => e.embed(c).embeddings[0].floatEmbedding;
+    } else await loadScene();
+    const meta = [], chunks = [];
     for (const [set, u] of all) { const im = await load(u); if (!im) continue; const v = views(im, set === 'train'); meta.push([set, u, v.length]); chunks.push(...v); }
-    await post(`emb_${k}.bin`, new Blob(chunks)); await post(`emb_${k}.json`, JSON.stringify(meta)); return;
+    await post(`${PRE}${k}.bin`, new Blob(chunks)); await post(`${PRE}${k}.json`, JSON.stringify(meta)); return;
   }
   const tr = [], te = [], fs = [];
   for (let k = 0; k < +q.get('cached'); k++) {
-    const meta = await json(`emb_${k}.json`), F = new Float32Array(await again(async () => (await fetch(HOST + `emb_${k}.bin`)).arrayBuffer())); let o = 0;
-    for (const [set, u, n] of meta) { const nm = u.split('/').pop().replace('.jpg', ''), v = []; for (let i = 0; i < n; i++, o += 1024) v.push(F.subarray(o, o + 1024)); ({ train: tr, dev: te, final: fs })[set].push({ n: nm, y: CL.indexOf(nm.split('_')[0]), g: +nm.split('_')[1], v }); }
+    const meta = await json(`${PRE}${k}.json`), F = new Float32Array(await again(async () => (await fetch(HOST + `${PRE}${k}.bin`)).arrayBuffer())); let o = 0;
+    for (const [set, u, n] of meta) { const nm = u.split('/').pop().replace('.jpg', ''), v = []; for (let i = 0; i < n; i++, o += DIM) v.push(F.subarray(o, o + DIM)); ({ train: tr, dev: te, final: fs })[set].push({ n: nm, y: CL.indexOf(nm.split('_')[0]), g: +nm.split('_')[1], v }); }
   }
   log(`${tr.length} of ${names.length} train, ${te.length} dev, ${fs.length} of ${fin.length} final`);
   const evalSet = (M, S) => { let a1 = 0, a2 = 0, conf = 0, ok = 0; const bad = [], hard = [], per = CL.map(() => [0, 0]);

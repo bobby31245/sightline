@@ -410,6 +410,16 @@ const POSES = [
   { id: 'w3-kneehug', name: 'Side on a ledge, knee up', tags: ['women', 'sitting', 'side', 'scene'], seat: [10, 76, 108], figs: [{ g: 'f', x: 32, y: 105, yaw: 80, bend: 6, head: [-34, 4, 0], al: [58, -8, 62, 12], ar: [56, 8, 64, -10], ll: [82, -6, 80, 0], lr: [128, 0, 36, 180] }] },
   { id: 'w3-wallside', name: 'Back on the wall, side view', tags: ['women', 'scene', 'side'], fit: 'wall', wall: 41, figs: [{ g: 'f', x: 50, y: 82, yaw: 86, bend: -4, head: [-24, -8, 0], al: [16, 172, 14, 20], ar: [18, 172, 20, 20], ll: [10, 0, 2, 0], lr: [44, 0, 50, 180] }] },
   { id: 'm3-wallside', name: 'Lean back, look out', tags: ['men', 'scene', 'side'], fit: 'wall', wall: 40, figs: [{ g: 'm', x: 50, y: 82, yaw: 84, bend: -5, head: [-14, 0, 0], al: [24, 160, 40, 30], ar: [24, 160, 44, 20], ll: [12, 0, 4, 0], lr: [48, 0, 48, 180] }] },
+  { id: 'c3-seaside', name: 'On the sea wall, from behind', tags: ['couples', 'sitting', 'back', 'view', 'scene'], seat: [8, 92, 104], figs: [
+    { g: 'm', x: 37, y: 101, yaw: 180, bend: -4, lean: 3, head: [-14, 0, 0], al: [14, -100, 10, 180], ar: [26, 96, 14, 170], ll: [82, -10, 6, 0], lr: [82, 10, 6, 0] },
+    { g: 'f', x: 60, y: 101, yaw: 180, bend: -4, lean: -6, head: [22, 0, -10], al: [30, -100, 12, 175], ar: [12, 90, 10, 180], ll: [82, -8, 6, 0], lr: [82, 8, 6, 0] }] },
+  { id: 'c3-armround', name: 'Arm around, watching the view', tags: ['couples', 'sitting', 'back', 'view', 'bench', 'scene'], seat: [8, 92, 104], figs: [
+    { g: 'f', x: 59, y: 101, yaw: 184, bend: 2, lean: -9, head: [24, 0, -14], al: [16, -70, 60, 40], ar: [14, 80, 60, -30], ll: [82, -8, 6, 0], lr: [82, 8, 6, 0] },
+    { g: 'm', x: 38, y: 101, yaw: 178, bend: 2, lean: 4, head: [-26, 0, 6], al: [84, -98, 26, -100], ar: [16, 70, 50, 0], ll: [82, -12, 6, 0], lr: [82, 12, 6, 0] }] },
+  { id: 'm3-kick', name: 'Arms crossed, one leg out', tags: ['men', 'standing', 'fun', 'view'], figs: [{ g: 'm', x: 44, y: 82, yaw: 14, lean: -16, head: [-10, 6, 6], al: [26, -30, 98, 72], ar: [26, 30, 94, -72], ll: [4, -90, 3, 180], lr: [48, 78, 50, 80] }] },
+  { id: 'm3-cross', name: 'Crossing, hand in pocket', tags: ['men', 'standing', 'side'], figs: [{ g: 'm', x: 50, y: 81, yaw: -38, bend: 3, head: [44, 2, 0], al: [22, -120, 34, 10], ar: [28, 40, 66, -10], ll: [14, 180, 26, 180], lr: [20, 0, 6, 0] }] },
+  { id: 'm3-facesun', name: 'Face to the sun, knee up', tags: ['men', 'sitting', 'side', 'view', 'scene'], seat: [14, 80, 106], figs: [{ g: 'm', x: 36, y: 103, yaw: 74, bend: -14, head: [0, -16, 0], al: [34, 195, 12, 180], ar: [52, 14, 40, 0], ll: [84, -8, 10, 180], lr: [122, 4, 32, 180] }] },
+  { id: 'm3-cap', name: 'Seated, hand on the cap', tags: ['men', 'sitting', 'bench', 'scene'], seat: [18, 74, 104], figs: [{ g: 'm', x: 44, y: 101, yaw: 34, bend: -8, head: [-16, 14, 0], al: [20, -60, 58, 50], ar: [104, 50, 130, -130], ll: [82, -12, 8, 0], lr: [74, 24, 46, 14] }] },
   { id: 'c3-backs', name: 'Back to back, side on', tags: ['couples', 'standing', 'side'], figs: [
     { g: 'f', x: 42, y: 83, s: .94, yaw: -88, bend: -3, head: [0, -10, 0], al: [8, 180, 14, 0], ar: [8, 180, 14, 0], ll: [8, 0, 2, 180], lr: [3, 180, 5, 180] },
     { g: 'm', x: 56, y: 81, s: .97, yaw: 88, bend: -3, head: [0, -4, 0], al: [8, 180, 22, 0], ar: [10, 170, 24, 0], ll: [3, 180, 5, 180], lr: [10, 0, 2, 180] }] },
