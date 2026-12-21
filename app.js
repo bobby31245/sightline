@@ -1017,9 +1017,10 @@ requestAnimationFrame(loop);
 const Coach = window.SightlineCoach, AI = window.SightlineScene;
 const aiCv = mkCanvas(240, 320);
 S.scene = null; S.people = 0; S.match = null;
-let lookTurn = 0, aiProb = null, aiLast = 0, poseLast = 0, sceneHits = 0;
+let placing = false, lookTurn = 0, aiProb = null, aiLast = 0, poseLast = 0, sceneHits = 0;
 function loadAI() { // after the camera runs, so the viewfinder never waits for it
   if (loadAI.on || !AI) return; loadAI.on = true;
+  setTimeout(() => AI.loadPlace(), 300);
   setTimeout(() => AI.loadScene().then(() => AI.loadPose()).then(() => AI.loadFace()).catch(e => { console.warn('AI unavailable', e); }), 900);
 }
 function aiFrame() {
@@ -1047,18 +1048,18 @@ function aiStep(now) {
     } catch (e) { poseLast = now + 5000; }
     drawMatch(); if (S.live.on) drawAdvice(); drawAngle(); return;
   }
-  if (AI.ready && S.live.on && !S.sug && now - aiLast > 1100 && (S.speed || 0) < 0.03) { // place
-    aiLast = now;
-    try {
-      const r = AI.classify(AI.embed(aiFrame())); if (!r.length) return;
+  if (!placing && S.live.on && !S.sug && now - aiLast > 1100 && (S.speed || 0) < 0.03) { // place
+    aiLast = now; placing = true;
+    AI.place(aiFrame()).then(r => {
+      placing = false; if (!r.length || !S.live.on) return;
       const o = Object.fromEntries(r.map(q => [q.id, q.p]));
       aiProb = aiProb ? Object.fromEntries(Object.keys(o).map(k => [k, lerp(aiProb[k], o[k], 0.55)])) : o;
       const sc = Coach.sceneOf(Object.entries(aiProb).map(([id, p]) => ({ id, p })).sort((a, b) => b.p - a.p)), id = sc ? sc.key : '';
       // two looks in a row that disagree with what is shown (or that agree there is something), then it changes
       sceneHits = id === (S.scene ? S.scene.key : '') ? 0 : sceneHits + 1;
       if (sceneHits >= 2) { S.scene = sc; sceneHits = 0; S.live.cands = S.live.cands.filter(c => c.kind === 'shot' || c.kind === 'detail'); }
-    } catch (e) { aiLast = now + 5000; }
-    drawAdvice(); drawAngle();
+      drawAdvice(); drawAngle();
+    }).catch(() => { placing = false; aiLast = performance.now() + 4000; });
   }
 }
 let angleWas = '', angleHits = 0;

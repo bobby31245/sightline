@@ -26,6 +26,32 @@ let loadingF;
 const loadFace = () => loadingF || (loadingF = make('FaceDetector', 'blaze_face_short_range.tflite', { minDetectionConfidence: 0.6 }).then(f => facer = f));
 /** 1024 numbers that describe the picture (canvas or image). */
 const embed = src => embedder ? embedder.embed(src).embeddings[0].floatEmbedding : null;
+/**
+ * The kind of place, from the better but slower TinyCLIP model in a worker (clip-worker.js, place-model.js). If it can't load,
+ * the small embedder above answers instead (scene-model.js: right for 8 of 10 unseen photos, TinyCLIP for 9 of 10).
+ */
+let clip, clipState = '', clipSeq = 0; const waiting = new Map(), sq = document.createElement('canvas'); sq.width = sq.height = 224;
+function loadPlace() {
+  if (clipState) return; clipState = 'loading';
+  const fail = e => { console.warn('TinyCLIP unavailable', e); clipState = 'failed'; waiting.forEach(w => w[1](e)); waiting.clear(); };
+  try {
+    clip = new Worker(BASE + 'clip-worker.js', { type: 'module' });
+    clip.onerror = e => fail(e.message);
+    clip.onmessage = ({ data: d }) => {
+      if (d.ready) { clipState = 'ready'; return; } if (d.failed) { fail(d.failed); return; }
+      const w = waiting.get(d.id); waiting.delete(d.id); if (w) d.v ? w[0](d.v) : w[1](d.error);
+    };
+  } catch (e) { fail(e); }
+}
+function clipEmbed(src, x = 0, y = 0, w = src.width, h = src.height) {
+  const g = sq.getContext('2d', { willReadFrequently: true }); g.imageSmoothingQuality = 'high'; g.drawImage(src, x, y, w, h, 0, 0, 224, 224);
+  const px = g.getImageData(0, 0, 224, 224).data, id = ++clipSeq;
+  return new Promise((ok, no) => { waiting.set(id, [ok, no]); clip.postMessage({ id, px }, [px.buffer]); });
+}
+async function place(src) {
+  if (clipState === 'ready' && window.SIGHTLINE_PLACE_MODEL) return classify(await clipEmbed(src), window.SIGHTLINE_PLACE_MODEL);
+  return clipState === 'failed' && embedder ? classify(embed(src)) : [];
+}
 /** How much this part of a picture looks like a photo framed on purpose. Only for comparing crops of the same scene. */
 const cc = document.createElement('canvas'); cc.width = 240; cc.height = 320;
 function framing(src, x, y, w, h, W = window.SIGHTLINE_CROP_MODEL) {
@@ -100,5 +126,5 @@ function photoPeople(img, max = 3) {
   out.sort((a, b) => tall(b) - tall(a));
   return out.filter(o => tall(o) > tall(out[0]) * 0.5).slice(0, max);
 }
-window.SightlineScene = { framing, get canFrame() { return !!embedder && !!window.SIGHTLINE_CROP_MODEL; }, photoPeople, loadFace, facesAt, bodies, bodyCrop, loadScene, loadPose, embed, classify, people, get ready() { return !!embedder; }, get poseReady() { return !!poser; } };
+window.SightlineScene = { loadPlace, place, clipEmbed, get placeState() { return clipState; }, framing, get canFrame() { return !!embedder && !!window.SIGHTLINE_CROP_MODEL; }, photoPeople, loadFace, facesAt, bodies, bodyCrop, loadScene, loadPose, embed, classify, people, get ready() { return !!embedder; }, get poseReady() { return !!poser; } };
 })();
