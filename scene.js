@@ -33,9 +33,25 @@ function classify(f, M = window.SIGHTLINE_SCENE_MODEL) {
 }
 const near = (a, b, k) => { const t = Math.hypot((a[11].x + a[12].x - a[23].x - a[24].x) / 2, (a[11].y + a[12].y - a[23].y - a[24].y) / 2) || 0.1; return [0, 11, 12, 23, 24].reduce((s, i) => s + Math.hypot(a[i].x - b[i].x, a[i].y - b[i].y), 0) / 5 < t * k; };
 const sure = l => [11, 12, 23, 24].every(i => (l[i].visibility ?? 1) > 0.5);
+/** Is this body really a person? Palm trees and lanterns sometimes get a skeleton too. 0..1, from the picture around the body. */
+const pc = document.createElement('canvas'); pc.width = pc.height = 224;
+function bodyCrop(src, l) {
+  const W = src.width, H = src.height, cx = (l[11].x + l[12].x + l[23].x + l[24].x) / 4 * W, top = Math.min(...l.slice(0, 11).map(p => p.y)) * H, hip = (l[23].y + l[24].y) / 2 * H, side = Math.max(24, Math.abs(hip - top) * 1.55);
+  const x = pc.getContext('2d'); x.fillStyle = '#777'; x.fillRect(0, 0, 224, 224); x.imageSmoothingQuality = 'high'; x.drawImage(src, cx - side / 2, top - side * 0.16, side, side, 0, 0, 224, 224);
+  return pc;
+}
+function personP(src, l, M = window.SIGHTLINE_PERSON_MODEL) {
+  if (!embedder || !M) return 1;
+  const f = embed(bodyCrop(src, l)); let z = M.b; for (let i = 0; i < f.length; i++) z += M.w[i] * f[i];
+  return 1 / (1 + Math.exp(-M.K * z));
+}
 /** Everyone clearly in view: [landmarks, …]. If only one is found, look again at the left and right part: people who touch are easily taken for one. */
 const part = document.createElement('canvas');
 function people(src) {
+  const found = bodies(src);
+  return found && found.filter(l => personP(src, l) > 0.5);
+}
+function bodies(src) {
   if (!poser) return null;
   const W = src.width, H = src.height, out = poser.detect(src).landmarks.filter(sure);
   if (out.length !== 1) return out;
@@ -67,5 +83,5 @@ function photoPeople(img, max = 3) {
   out.sort((a, b) => tall(b) - tall(a));
   return out.filter(o => tall(o) > tall(out[0]) * 0.5).slice(0, max);
 }
-window.SightlineScene = { photoPeople, loadScene, loadPose, embed, classify, people, get ready() { return !!embedder; }, get poseReady() { return !!poser; } };
+window.SightlineScene = { photoPeople, bodies, bodyCrop, loadScene, loadPose, embed, classify, people, get ready() { return !!embedder; }, get poseReady() { return !!poser; } };
 })();
