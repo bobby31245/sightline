@@ -93,7 +93,7 @@ Before v12 that was 48%. Real people copying a figure in front of the camera hav
 Angle advice was tested with simulated tilt events (9 positions, all as intended, Android sign). The iPhone sign is reversed in code but not tested on a phone.
 
 Crops (✦, live, editor): `shotsFrom()` proposes, `bestShots()`/`rateStep()` let the AI pick. The model learned to tell 799 finished photos from random pieces of them
-(91.7% right on search terms left out). On 24 scenes outside the training, side by side, I judged about 11 of the old first picks good and 22 of the new ones. That is one reviewer's eye, not a user test.
+(91.7% right on search terms left out). On 24 scenes outside the training, side by side, I judged about 11 of the old first picks good and 22 of the new ones. For details (the white circles) about 8 of 24 became 15. That is one reviewer's eye, not a user test.
 Live, one proposal is rated per frame, so the picture stays smooth (53 to 59 fps on the laptop).
 
 Tried and dropped: the larger MobileNetV3 embedder (`?big=1` in `tools/scene_train.html`). It scored 88.2% on the development set but 76.4% on the

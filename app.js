@@ -490,11 +490,17 @@ function shotsFrom(M, r, n = 3, sizes = [0.3, 0.37, 0.45, 0.53, 0.62, 0.72], ove
  */
 const PROPOSE = [0.42, 0.5, 0.6, 0.7];
 const crops = (M, r, n, sizes) => shotsFrom(M, r, n, sizes, 0.55);
-function rate(c, src, R, M) { const k = R.w / M.w; c.rank = window.SightlineScene.framing(src, R.x + c.x * k, R.y + c.y * k, c.w * k, c.h * k) + 1.2 * Math.log(c.score + 1e-6); }
+// details: what stands out counts more, and nothing at all is better than a weak one
+const details = (M, r, sizes = [0.18, 0.23, 0.29, 0.36], n = 10) => detailsFrom(M, r, n, sizes).filter(d => d.score >= 0.5).map(d => ({ ...d, detail: true }));
+function rate(c, src, R, M) { const k = R.w / M.w; c.rank = window.SightlineScene.framing(src, R.x + c.x * k, R.y + c.y * k, c.w * k, c.h * k) + (c.detail ? 2.5 : 1.2) * Math.log(c.score + 1e-6); }
 function topCrops(C, n) { const out = []; for (const c of C.sort((a, b) => b.rank - a.rank)) { if (out.every(o => iou(o, c) < 0.4)) out.push(c); if (out.length >= n) break; } return out; }
 function bestShots(M, r, n, sizes, src, R, propose = PROPOSE) {
   if (!window.SightlineScene?.canFrame) return shotsFrom(M, r, n, sizes);
   try { const C = crops(M, r, 14, propose); C.forEach(c => rate(c, src, R, M)); return topCrops(C, n); } catch (e) { return shotsFrom(M, r, n, sizes); }
+}
+function bestDetails(M, r, n, sizes, src, R) {
+  if (!window.SightlineScene?.canFrame) return detailsFrom(M, r, n, sizes);
+  try { const C = details(M, r, sizes); C.forEach(c => rate(c, src, R, M)); return topCrops(C, n); } catch (e) { return detailsFrom(M, r, n, sizes); }
 }
 function findShots(px, w, h, r, n, sizes) { return shotsFrom(analyze(px, w, h), r, n, sizes); }
 
@@ -832,7 +838,7 @@ async function scan() {
   const m0 = motion().slice();
   const img = grabView(V, aw, ah);
   const MA = analyze(img.data, aw, ah);
-  const ideas = bestShots(MA, ratio(), 2, undefined, video, V).map(b => ({ ...b, kind: 'shot' })).concat(detailsFrom(MA, ratio(), 2).map(b => ({ ...b, kind: 'detail' }))).map(b => ({
+  const ideas = bestShots(MA, ratio(), 2, undefined, video, V).map(b => ({ ...b, kind: 'shot' })).concat(bestDetails(MA, ratio(), 2, undefined, video, V).map(b => ({ ...b, kind: 'detail' }))).map(b => ({
     x: V.x + b.x * V.w / aw, y: V.y + b.y * V.h / ah, w: b.w * V.w / aw, h: b.h * V.w / aw, kind: b.kind, ...describe(MA, b, b.kind)
   }));
   await sleep(Math.max(0, 950 - (performance.now() - t0)));
@@ -1113,16 +1119,16 @@ function liveAnalyze() {
   const k = V.w / aw;
   const toS = b => ({ x: V.x + b.x * k, y: V.y + b.y * k, w: b.w * k, h: b.h * k });
   const found = [];
-  if (L.kinds.shot) {
-    if (AI && AI.canFrame) { // the AI rates the proposals one per frame (see rateStep); show its latest pick
-      if (!L.job && performance.now() - (L.jobAt || 0) > 1500) {
-        const cv = L.jobCv || (L.jobCv = mkCanvas(420, 560)); cv.height = Math.round(420 / ratio()); ctx2d(cv).drawImage(video, V.x, V.y, V.w, V.h, 0, 0, 420, cv.height);
-        L.job = { M, m, toS, cv, C: crops(M, ratio(), 10, PROPOSE), i: 0 };
-      }
-      if (L.best && performance.now() - L.bestAt < 6000) for (const b of L.best) found.push({ ...b, r: shifted(b.r, b.t0, m) });
-    } else shotsFrom(M, ratio(), 2, [0.38, 0.47, 0.56, 0.66]).forEach(b => found.push({ kind: 'shot', r: toS(b), ...describe(M, b, 'shot') }));
+  if (AI && AI.canFrame && (L.kinds.shot || L.kinds.detail)) { // the AI rates the proposals one per frame (see rateStep); show its latest pick
+    if (!L.job && performance.now() - (L.jobAt || 0) > 1500) {
+      const cv = L.jobCv || (L.jobCv = mkCanvas(420, 560)); cv.height = Math.round(420 / ratio()); ctx2d(cv).drawImage(video, V.x, V.y, V.w, V.h, 0, 0, 420, cv.height);
+      L.job = { M, m, toS, cv, C: (L.kinds.shot ? crops(M, ratio(), 10, PROPOSE) : []).concat(L.kinds.detail ? details(M, ratio(), undefined, 6) : []), i: 0 };
+    }
+    if (L.best && performance.now() - L.bestAt < 6000) for (const b of L.best) if (L.kinds[b.kind]) found.push({ ...b, r: shifted(b.r, b.t0, m) });
+  } else {
+    if (L.kinds.shot) shotsFrom(M, ratio(), 2, [0.38, 0.47, 0.56, 0.66]).forEach(b => found.push({ kind: 'shot', r: toS(b), ...describe(M, b, 'shot') }));
+    if (L.kinds.detail) detailsFrom(M, ratio(), 1).forEach(b => found.push({ kind: 'detail', r: toS(b), ...describe(M, b, 'detail') }));
   }
-  if (L.kinds.detail) detailsFrom(M, ratio(), 1).forEach(b => found.push({ kind: 'detail', r: toS(b), ...describe(M, b, 'detail') }));
   if (!S.pose) {
     const props = (L.kinds.solo || L.kinds.couple) ? findProps(M) : [];
     let used = null;
@@ -1159,7 +1165,8 @@ function rateStep() {
   const L = S.live, J = L.job; if (!J) return false;
   try {
     if (J.i < J.C.length) { rate(J.C[J.i++], J.cv, { x: 0, y: 0, w: J.cv.width, h: J.cv.height }, J.M); return true; }
-    L.best = topCrops(J.C, 2).map(b => ({ kind: 'shot', r: J.toS(b), t0: J.m, ...describe(J.M, b, 'shot') })); L.bestAt = performance.now();
+    const pick = (list, n, kind) => topCrops(list, n).map(b => ({ kind, r: J.toS(b), t0: J.m, ...describe(J.M, b, kind) }));
+    L.best = pick(J.C.filter(c => !c.detail), 2, 'shot').concat(pick(J.C.filter(c => c.detail), 1, 'detail')); L.bestAt = performance.now();
   } catch (e) { console.warn(e); }
   L.job = null; L.jobAt = performance.now(); return false;
 }
@@ -1803,9 +1810,10 @@ function ideasFor(aspect) {
   const img = x2.getImageData(0, 0, aw, ah);
   const k = W / aw;
   const MA = analyze(img.data, aw, ah), shots = bestShots(MA, r, 3, [0.42, 0.5, 0.58, 0.66, 0.75, 0.84], c, { x: 0, y: 0, w: c.width, h: c.height }, [0.5, 0.6, 0.72, 0.84]);
+  const dets = bestDetails(MA, r, 2, [0.2, 0.26, 0.32, 0.4], c, { x: 0, y: 0, w: c.width, h: c.height });
   freeCanvas(c); freeCanvas(c2);
   return ED.ideas[aspect] = shots.map(b => ({ ...b, kind: 'shot' }))
-    .concat(detailsFrom(MA, r, 2, [0.2, 0.26, 0.32, 0.4]).map(b => ({ ...b, kind: 'detail' })))
+    .concat(dets.map(b => ({ ...b, kind: 'detail' })))
     .map(b => ({ x: b.x * k, y: b.y * k, w: b.w * k, h: b.h * k, kind: b.kind }));
 }
 function cropRect(P = ED.P) {
