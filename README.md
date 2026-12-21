@@ -16,7 +16,7 @@ Open the site in Safari, tap **Share**, then **Add to Home Screen**.
 
 ## Newer features
 
-- **Knows where you are**: an on-device model recognises 11 kinds of places (sunset, sea, mountains, reflections, forest, stairs, doorway, alley, street, plain wall, indoors) and suggests poses that suit them; the pose list opens with a tab for the place you're in. It also says whether a view, a solo photo or a couple photo works best there, and counts the people in view.
+- **Knows where you are**: an on-device model recognises 21 kinds of places (such as sunset, sea, mountains, forest, stairs, doorways, streets, cafés, snow, flowers, pools and city views) and suggests poses that suit them; the pose list opens with a tab for the place you're in. It also says whether a view, a solo photo or a couple photo works best there, and counts the people in view.
 - **Finds the photo in the view**: the AI compares many crops and picks the one that looks like a finished photo, in the camera, with ✦ and in the editor. What you see follows the advice: with a view the figures step back, with a person the small details do.
 - **Copy a pose from a photo**: pick a photo or screenshot, and Sightline turns the person in it into a mannequin over your camera (Poses → *Copy from photo*). Works best with one person who is fully in view; two people who hold each other tight are often seen as one.
 - **Pose match**: with a pose on screen, a ring shows how closely the person in view matches it and which arm or leg to move.

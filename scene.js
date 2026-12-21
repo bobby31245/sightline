@@ -48,9 +48,15 @@ function clipEmbed(src, x = 0, y = 0, w = src.width, h = src.height) {
   const px = g.getImageData(0, 0, 224, 224).data, id = ++clipSeq;
   return new Promise((ok, no) => { waiting.set(id, [ok, no]); clip.postMessage({ id, px }, [px.buffer]); });
 }
+/** The trained places, plus a café, snow, a skyline… when the text model is sure of it. */
+function withExtra(base, ext) {
+  const X = window.SIGHTLINE_EXTRA_MODEL.extra, top = ext[0], k = X.includes(top.id) && top.p > 0.75 ? top.p : 0;
+  return base.map(b => ({ id: b.id, p: b.p * (1 - k) })).concat(X.map(id => ({ id, p: k && id === top.id ? k : 0 }))).sort((a, b) => b.p - a.p);
+}
+/** Where is this, and who is in it: { places: [{ id, p }…], who: [{ id: 'none' | 'solo' | 'couple' | 'group', p }…] or null }. */
 async function place(src) {
-  if (clipState === 'ready' && window.SIGHTLINE_PLACE_MODEL) return classify(await clipEmbed(src), window.SIGHTLINE_PLACE_MODEL);
-  return clipState === 'failed' && embedder ? classify(embed(src)) : [];
+  if (clipState === 'ready' && window.SIGHTLINE_PLACE_MODEL) { const v = await clipEmbed(src); return { places: withExtra(classify(v, window.SIGHTLINE_PLACE_MODEL), classify(v, window.SIGHTLINE_EXTRA_MODEL)), who: classify(v, window.SIGHTLINE_WHO_MODEL) }; }
+  return { places: clipState === 'failed' && embedder ? classify(embed(src)) : [], who: null };
 }
 /** How much this part of a picture looks like a photo framed on purpose. Only for comparing crops of the same scene. */
 const cc = document.createElement('canvas'); cc.width = 240; cc.height = 320;

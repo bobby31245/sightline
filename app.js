@@ -1037,7 +1037,7 @@ function aiStep(now) {
     try {
       // the thorough look (is it really a person, are there two?) costs more: with a solo pose only now and then
       const ls = AI.people(aiFrame(), !S.pose || two || lookTurn++ % 6 === 0) || [];
-      S.people = ls.count || ls.length;
+      S.people = Coach.headcount(ls.count || ls.length, S.who && now - S.whoAt < 5000 ? S.who : null);
       if (ls.length) { // head to feet of everyone in view
         const top = Math.min(...ls.map(l => l[0].y - 0.9 * Math.abs(l[11].y - l[0].y))), bot = Math.max(...ls.map(l => Math.max(l[27].y, l[28].y))), feet = ls.every(l => Math.max(l[27].visibility ?? 1, l[28].visibility ?? 1) > 0.5 && Math.max(l[27].y, l[28].y) < 0.985);
         const cxs = ls.map(l => (l[11].x + l[12].x + l[23].x + l[24].x) / 4);
@@ -1050,8 +1050,9 @@ function aiStep(now) {
   }
   if (!placing && S.live.on && !S.sug && now - aiLast > 1100 && (S.speed || 0) < 0.03) { // place
     aiLast = now; placing = true;
-    AI.place(aiFrame()).then(r => {
-      placing = false; if (!r.length || !S.live.on) return;
+    AI.place(aiFrame()).then(({ places: r, who }) => {
+      placing = false; if (who) { S.who = who; S.whoAt = performance.now(); }
+      if (!r.length || !S.live.on) return;
       const o = Object.fromEntries(r.map(q => [q.id, q.p]));
       aiProb = aiProb ? Object.fromEntries(Object.keys(o).map(k => [k, lerp(aiProb[k], o[k], 0.55)])) : o;
       const sc = Coach.sceneOf(Object.entries(aiProb).map(([id, p]) => ({ id, p })).sort((a, b) => b.p - a.p)), id = sc ? sc.key : '';
@@ -1151,6 +1152,10 @@ function liveAnalyze() {
         if (bx && visibleShare(bx, { x: 0, y: 0, w: M.w, h: M.h }) > 0.8) { got = { kind, r: toS(bx), poseId: id, flip: bx.flip, prop: pr.type, pa: { pr, w: M.w, h: M.h, hz: props.horizon, bx } }; used = pr; break; }
       }
       if (!got) { const b = findSpot(M, kind, !!S.advice && S.advice.kind === kind, !!S.scene && ['door', 'alley'].includes(S.scene.id)); if (b) got = { kind, r: toS(b), q: clamp(b.score / 0.7, 0, 1), poseId: S.scene ? spotPoseId(kind) : undefined }; }
+      if (got && POSES.find(p => p.id === got.poseId)?.table) { // at a table: close by, cut off by the bottom of the picture
+        const hh = V.h * 0.74, ww = hh * (kind === 'solo' ? 0.4 : 0.8), cx = clamp(got.r.x + got.r.w / 2, V.x + V.w * 0.4, V.x + V.w * 0.6);
+        got.r = { x: cx - ww / 2, y: V.y + V.h - hh * 0.86, w: ww, h: hh };
+      }
       if (got) found.push(got);
     }
   }

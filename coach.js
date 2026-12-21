@@ -15,14 +15,28 @@ const SCENES = {
   alley: { name: 'Alley', view: .5, solo: .76, couple: .62, props: ['wall', 'ledge'], f: ['w3-over', 'w3-pass', 'w-walk'], m: ['m3-away', 'm3-pass', 'm3-aside'], c: ['c3-stroll', 'c3-lead', 'c3-tiptoe'], ideas: ['i-path', 'i-frame'] },
   street: { name: 'Street', view: .5, solo: .7, couple: .62, props: ['wall', 'rail', 'ledge'], f: ['w3-pass', 'w3-over', 'w-hip'], m: ['m3-cross', 'm3-heroside', 'm3-glasses', 'm3-openstance', 'm3-pass', 'm3-aside', 'm3-handsback'], c: ['c3-crossing', 'c3-dance', 'c3-lamppost', 'c3-legpop', 'c3-stroll', 'c-walk', 'c3-temple'], ideas: ['i-path', 'i-onething', 'i-up'] },
   wall: { name: 'Plain wall', view: .15, solo: .82, couple: .6, props: ['wall', 'ledge'], f: ['w-flatwall', 'w3-profile', 'w-hip'], m: ['m-flatwall', 'm3-armhead', 'm3-handsback'], c: ['c3-corner', 'c3-backs', 'c3-temple', 'c-backtoback'], ideas: ['i-shadow'] },
-  room: { name: 'Indoors', view: .36, solo: .64, couple: .56, props: ['ledge', 'wall'], f: ['w-chin', 'w3-cafecheek', 'w3-cafesip', 'w3-cafechair', 'w3-kneehug', 'w-sidesit'], m: ['m3-chair', 'm3-cafethink', 'm3-cafeback', 'm3-cap', 'm-armsout', 'm-elbows'], c: ['c-leanin', 'c3-cafeclose', 'c3-cafetalk', 'c3-temple', 'c-picnic'], ideas: ['i-frame', 'i-layers'] }
+  room: { name: 'Indoors', view: .36, solo: .64, couple: .56, props: ['ledge', 'wall'], f: ['w-chin', 'w3-cafecheek', 'w3-cafesip', 'w3-cafechair', 'w3-kneehug', 'w-sidesit'], m: ['m3-chair', 'm3-cafethink', 'm3-cafeback', 'm3-cap', 'm-armsout', 'm-elbows'], c: ['c-leanin', 'c3-cafeclose', 'c3-cafetalk', 'c3-temple', 'c-picnic'], ideas: ['i-frame', 'i-layers'] },
+  // recognised from text descriptions (who-model.js)
+  cafe: { name: 'Café', view: .3, solo: .74, couple: .66, props: [], f: ['w3-cafecheek', 'w3-cafesip', 'w3-cafepoint', 'w3-cafechair', 'w-chin'], m: ['m3-cafethink', 'm3-cafeback', 'm3-slouch', 'm3-cap'], c: ['c3-cafeclose', 'c3-cafetalk', 'c-leanin'], ideas: ['i-frame', 'i-layers'] },
+  snow: { name: 'Snow', view: .6, solo: .62, couple: .66, props: [], f: ['w-twirl', 'w3-over', 'w3-pass', 'w3-cheer'], m: ['m3-away', 'm-pocket', 'm3-kick'], c: ['c3-cheekkiss', 'c3-pull', 'c3-noses', 'c3-stroll'], ideas: ['i-tiny', 'i-path'] },
+  flowers: { name: 'Flowers', view: .6, solo: .7, couple: .58, props: [], f: ['w3-crouch', 'w3-profile', 'w-twirl', 'w3-lakeview', 'w-skirt'], m: ['m3-aside', 'm-pocket', 'm3-away'], c: ['c3-noses', 'c3-temple', 'c3-cheekkiss', 'c-follow'], ideas: ['i-layers', 'i-onething'] },
+  skyline: { name: 'City view', view: .72, solo: .62, couple: .64, props: ['rail'], f: ['w3-railspread', 'w3-hairback', 'w-view', 'w3-railback'], m: ['m-view', 'm3-backpockets', 'm3-heroside'], c: ['c3-behind', 'c-view', 'c3-armround'], ideas: ['i-layers', 'i-tiny'] },
+  pool: { name: 'Pool', view: .5, solo: .72, couple: .6, props: ['ledge'], f: ['w3-lakeview', 'w3-hairup', 'w3-kneehug', 'w-view'], m: ['m3-facesun', 'm3-slouch', 'm3-glasses'], c: ['c3-seaside', 'c3-armround', 'c3-noses'], ideas: ['i-mirror', 'i-glitter'] },
+  car: { name: 'Car', view: .45, solo: .78, couple: .6, props: [], f: ['w3-over', 'w-hip', 'w3-railback'], m: ['m3-heroside', 'm3-glasses', 'm3-openstance'], c: ['c3-corner', 'c3-temple', 'c-sidebyside'], ideas: ['i-onething'] },
+  monument: { name: 'Landmark', view: .58, solo: .7, couple: .64, props: ['ledge'], f: ['w3-cheer', 'w3-over', 'w3-hat', 'w-twirl'], m: ['m3-openstance', 'm3-backpockets', 'f-summit'], c: ['c3-behind', 'c3-crossing', 'c3-dance'], ideas: ['i-up', 'i-tiny', 'i-frame'] },
+  bridge: { name: 'Bridge', view: .62, solo: .64, couple: .64, props: ['rail'], f: ['w3-railspread', 'w3-pass', 'w3-over'], m: ['m3-pass', 'm3-backpockets', 'm3-handsback'], c: ['c3-behind', 'c3-stroll', 'c3-lead'], ideas: ['i-path', 'i-mirror'] },
+  food: { name: 'Food', view: .95, solo: .2, couple: .2, props: [], f: ['w3-cafecheek', 'w3-cafepoint'], m: ['m3-cafethink'], c: ['c3-cafetalk'], ideas: ['i-onething'] },
+  field: { name: 'Open field', view: .6, solo: .66, couple: .66, props: [], f: ['w-twirl', 'w3-hairback', 'w3-rockview', 'w-skirt'], m: ['m3-away', 'm3-facesun', 'm3-aside'], c: ['c3-runaway', 'c3-dance', 'c-follow', 'c3-lead'], ideas: ['i-tiny', 'i-path', 'i-sunthird'] }
 };
 /** What to call a good crop here, and one tip for it. */
 const SHOT = {
   sunset: ['sunset', 'Expose for the sky, let the land go dark'], sea: ['sea view', 'Keep the horizon level and off the middle'], hills: ['mountain view', 'Stack the ridges, leave some sky'],
   water: ['reflection', 'Get low and put the waterline on a third'], forest: ['forest light', 'Let the path or a trunk lead in'], stairs: ['steps', 'Let the steps run from corner to corner'],
   door: ['doorway', 'Stand straight in front, keep the frame upright'], alley: ['alley lines', 'Centre the far end and hold straight'], street: ['street scene', 'Wait for one person to walk in'],
-  wall: ['wall texture', 'Fill the frame, keep it square'], room: ['cosy corner', 'Shoot toward the window light, from the side'] };
+  wall: ['wall texture', 'Fill the frame, keep it square'], room: ['cosy corner', 'Shoot toward the window light, from the side'],
+  cafe: ['café corner', 'Sit by the window and let its light fall from the side'], snow: ['snow scene', 'Make it a little brighter: cameras turn snow grey'], flowers: ['flowers', 'Get down to flower height and shoot through them'],
+  skyline: ['city view', 'Shoot just after sunset, while the sky is still blue'], pool: ['poolside', 'Low sun gives the best sparkles'], car: ['car shot', 'Kneel to headlight height, from a front corner'],
+  monument: ['landmark', 'Step back and zoom in: it stays straight'], bridge: ['bridge lines', 'Let the railing lead to the far end'], food: ['food shot', 'Straight from above, or low from the side; avoid lamp light'], field: ['open field', 'Go low so the grass fills the front'] };
 /**
  * The scene we are sure enough about, or null. probs: [{ id, p }, …] best first.
  * Places overlap (a sunset over the sea), so a strong second one counts too: `also`, and both in the name.
@@ -41,6 +55,17 @@ function posesFor(scene, kind, g = 'f') {
   const one = id => { const s = SCENES[id]; return !s ? [] : kind === 'couple' ? s.c : g === 'm' ? s.m.concat(s.f) : s.f.concat(s.m); };
   if (typeof scene === 'string') return one(scene);
   return scene.also ? weave(one(scene.id), one(scene.also)) : one(scene.id);
+}
+/**
+ * How many people: the body model needs shoulders and hips, so it misses portraits and takes a hug for one person. TinyCLIP looks at the
+ * whole picture and is right more often, but sees somebody in some empty scenes. So it may overrule the bodies only when it's sure.
+ */
+function headcount(bodies, who) {
+  if (!who) return bodies;
+  const p = id => who.find(w => w.id === id).p, c = p('couple'), g = p('group'), s = p('solo');
+  if (bodies === 0) return c > 0.75 ? 2 : g > 0.8 ? 3 : s > 0.88 ? 1 : 0;
+  if (bodies === 1) return c > 0.6 ? 2 : g > 0.75 ? 3 : p('none') > 0.97 ? 0 : 1;
+  return g > 0.85 ? Math.max(3, bodies) : c > 0.6 ? 2 : s > 0.7 ? 1 : bodies;
 }
 /**
  * View, solo or couple? People in view decide first; otherwise the kind of place, weighed by how strong
@@ -102,14 +127,14 @@ function angleAdvice(sceneId, kind, pitch, box) {
   if (box && kind !== 'view') { // someone in view: fix what is cut off first
     if (box.top < 0.03) return { text: 'Tilt up a little: leave room above the head' };
     if (box.h > 0.55 && !box.feet) return { text: 'Step back or tilt down: the feet are cut off' };
-    if (box.h < 0.3 && !['hills', 'sea', 'sunset'].includes(sceneId)) return { text: 'Step closer, or zoom in' };
+    if (box.h < 0.3 && !['hills', 'sea', 'sunset', 'skyline', 'monument', 'field', 'snow'].includes(sceneId)) return { text: 'Step closer, or zoom in' };
     if (pitch != null && pitch < -14) return { text: 'Lower the phone to hip height and hold it upright' };
     if (LOW[sceneId] && pitch != null && pitch < 1) return { text: LOW[sceneId] };
     if (pitch != null && pitch > 24) return { text: 'Step back and tilt up less' };
     return pitch == null ? null : { text: 'Good angle', ok: true };
   }
-  if (pitch == null || !sceneId) return null;
-  if (['door', 'alley', 'street', 'wall', 'room'].includes(sceneId)) return Math.abs(pitch) > 11 ? { text: pitch > 0 ? 'Hold the phone upright: walls lean back when you tilt up' : 'Hold the phone upright, or crouch instead of tilting down' } : { text: 'Good angle, lines stay straight', ok: true };
+  if (pitch == null || !sceneId || sceneId === 'food') return null;
+  if (['door', 'alley', 'street', 'wall', 'room', 'cafe', 'car'].includes(sceneId)) return Math.abs(pitch) > 11 ? { text: pitch > 0 ? 'Hold the phone upright: walls lean back when you tilt up' : 'Hold the phone upright, or crouch instead of tilting down' } : { text: 'Good angle, lines stay straight', ok: true };
   if (pitch < -32) return null; // pointing at the ground on purpose
   if (sceneId === 'water') return pitch > 8 ? { text: 'Tilt down a little to catch more of the reflection' } : { text: 'Good angle. Lower to the water is even better', ok: true };
   if (sceneId === 'stairs') return pitch < -12 ? { text: 'Go to the bottom step and look up' } : { text: 'Good angle', ok: true };
@@ -126,7 +151,7 @@ function selfieAdvice(pitch, box) {
   return { text: 'Good angle', ok: true };
 }
 /** Search words for examples of this kind of photo in this kind of place. */
-const PLACE = { sunset: 'sunset', sea: 'beach', hills: 'mountains', water: 'lake', forest: 'forest', stairs: 'stairs', door: 'doorway', alley: 'old street alley', street: 'city street', wall: 'plain wall', room: 'indoor cafe' };
+const PLACE = { sunset: 'sunset', sea: 'beach', hills: 'mountains', water: 'lake', forest: 'forest', stairs: 'stairs', door: 'doorway', alley: 'old street alley', street: 'city street', wall: 'plain wall', room: 'indoor', cafe: 'cafe', snow: 'snow winter', flowers: 'flower field', skyline: 'city skyline rooftop', pool: 'pool', car: 'car', monument: 'landmark travel', bridge: 'bridge', food: 'food table', field: 'open field' };
 const query = (sceneId, kind) => `${PLACE[sceneId] || ''} ${{ solo: 'solo photo pose', couple: 'couple photo pose', group: 'friends photo pose', view: 'photography composition' }[kind] || 'photo pose'}`.trim();
 const links = q => [['Pinterest', 'https://www.pinterest.com/search/pins/?q='], ['TikTok', 'https://www.tiktok.com/search?q='], ['Instagram', 'https://www.instagram.com/explore/search/keyword/?q=']].map(([name, u]) => ({ name, url: u + encodeURIComponent(q) }));
 /**
@@ -169,5 +194,5 @@ function poseFrom(found, aspect, sex, id, name) {
   const seated = r.some(o => o.knee > 58);
   return { id, name, tags: ['mine', figs.length === 2 ? 'couples' : figs.length > 2 ? 'friends' : figs[0].g === 'm' ? 'men' : 'women'].concat(seated ? ['sitting'] : []), figs, whole: r.every(o => o.whole), seated };
 }
-window.SightlineCoach = { SHOT, selfieAdvice, poseFrom, figureFrom, angleAdvice, query, links, SCENES, sceneOf, posesFor, advise, match, matchOne, TUNE, GOOD, personLimbs };
+window.SightlineCoach = { headcount, SHOT, selfieAdvice, poseFrom, figureFrom, angleAdvice, query, links, SCENES, sceneOf, posesFor, advise, match, matchOne, TUNE, GOOD, personLimbs };
 })();
