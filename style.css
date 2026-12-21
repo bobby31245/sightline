@@ -333,3 +333,8 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--y); outline-off
 @media (prefers-reduced-motion: reduce) { button, .pill { transition: none; } button:active { transform: none; } }
 #vf.posing #live .cand:not(.spot) { opacity: 0; pointer-events: none; } /* one thing at a time: a pose on screen hides the crop ideas */
 #poseCopy { background: var(--card2); }
+/* gallery: the newest shot large, the rest beside and below it */
+#galGrid { gap: 8px; padding: 6px 14px 24px; }
+#galGrid button { border-radius: 12px; background-color: var(--card); box-shadow: inset 0 0 0 1px rgba(255,255,255,.05); }
+#galGrid button:first-child { grid-column: span 2; grid-row: span 2; border-radius: 16px; }
+#galCount { margin-left: 8px; }

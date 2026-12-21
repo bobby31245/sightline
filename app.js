@@ -2189,6 +2189,7 @@ async function openGallery() {
   try { all = await DB.all(); } catch {}
   all.reverse();
   $('#galEmpty').hidden = all.length > 0;
+  $('#galCount').textContent = all.length ? `${all.length} photo${all.length > 1 ? 's' : ''}` : '';
   const grid = $('#galGrid');
   grid.innerHTML = all.map(s => { const u = URL.createObjectURL(s.blob); galURLs.push(u); return `<button data-id="${s.id}" style="background-image:url(${u})" aria-label="Photo"></button>`; }).join('');
   grid.onclick = e => {
