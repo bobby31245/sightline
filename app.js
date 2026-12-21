@@ -1000,7 +1000,7 @@ S.scene = null; S.people = 0; S.match = null;
 let lookTurn = 0, aiProb = null, aiLast = 0, poseLast = 0, sceneHits = 0;
 function loadAI() { // after the camera runs, so the viewfinder never waits for it
   if (loadAI.on || !AI) return; loadAI.on = true;
-  setTimeout(() => AI.loadScene().then(() => AI.loadPose()).catch(e => { console.warn('AI unavailable', e); }), 900);
+  setTimeout(() => AI.loadScene().then(() => AI.loadPose()).then(() => AI.loadFace()).catch(e => { console.warn('AI unavailable', e); }), 900);
 }
 function aiFrame() {
   const V = S.view, h = Math.round(240 / ratio()); if (aiCv.height !== h) aiCv.height = h;
@@ -1015,7 +1015,7 @@ function aiStep(now) {
     try {
             // the thorough look (is it really a person, are there two?) costs more: with a solo pose only now and then
       const ls = AI.people(aiFrame(), !S.pose || two || lookTurn++ % 6 === 0) || [];
-      S.people = ls.length;
+      S.people = ls.count || ls.length;
       if (ls.length) { // head to feet of everyone in view
         const top = Math.min(...ls.map(l => l[0].y - 0.9 * Math.abs(l[11].y - l[0].y))), bot = Math.max(...ls.map(l => Math.max(l[27].y, l[28].y))), feet = ls.every(l => Math.max(l[27].visibility ?? 1, l[28].visibility ?? 1) > 0.5 && Math.max(l[27].y, l[28].y) < 0.985);
         S.pbox = { top, bottom: bot, h: Math.min(1, bot) - Math.max(0, top), feet };
@@ -1453,18 +1453,20 @@ async function copyPose(file) {
   const close = sheet('<h3>Copying the pose</h3><p>Looking for people in your photo…</p>');
   try {
     img.src = url; await img.decode(); await nextFrame();
-    await AI.loadPose();
+    await AI.loadPose(); await AI.loadFace().catch(() => {});
     const found = AI.photoPeople(img) || [];
     if (!found.length) { close(); sheet('<h3>No clear pose found</h3><p>Pick a photo where the whole person is easy to see, without a collage or text over it.</p><button class="btn" data-x>OK</button>', (c, x) => { c.querySelector('[data-x]').onclick = x; }); return; }
+    const hug = found.length === 1 && AI.facesAt(img, found[0].lm) > 1;
     const asp = img.naturalWidth / img.naturalHeight, id = 'mine-' + Date.now().toString(36), n0 = POSES.filter(p => p.tags.includes('mine')).length + 1;
     let sex = found.map((_, i) => found.length === 1 ? 'f' : i % 2 ? 'm' : 'f'), pose;
     const build = () => { pose = placeFigs(Coach.poseFrom(found, asp, sex, id, `My pose ${n0}`)); };
     const draw = () => {
       build();
       sheet(`<h3>Copy this pose?</h3><div class="copyRow"><img src="${url}" alt="Your photo"><img src="${poseURL(pose)}" alt="The pose"></div>
+        ${hug ? '<p>I see two people, but they hold each other so close that I can trace only one. A couple pose from the list may fit better.</p>' : ''}
         ${pose.whole ? '' : '<p>The legs aren’t fully in the photo, so they’re a guess.</p>'}
         <div class="segRow">${sex.map((g, i) => `<button data-g="${i}">${sex.length > 1 ? ['Left', 'Middle', 'Right'][sex.length === 2 && i ? 2 : i] + ': ' : ''}${g === 'f' ? 'Woman' : 'Man'}</button>`).join('')}</div>
-        ${found.length === 1 ? '<button class="linkTxt" data-two>Two people in your photo?</button>' : ''}
+        ${found.length === 1 ? `<button class="linkTxt" data-two>${hug ? 'Show couple poses' : 'Two people in your photo?'}</button>` : ''}
         <button class="btn" data-ok>Use this pose</button><button class="btn ghost" data-no>Cancel</button>`, (c, x) => {
         const done = () => { x(); URL.revokeObjectURL(url); };
         c.querySelectorAll('[data-g]').forEach(b => { b.onclick = () => { const i = +b.dataset.g; sex[i] = sex[i] === 'f' ? 'm' : 'f'; draw(); }; });

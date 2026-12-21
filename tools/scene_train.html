@@ -47,9 +47,9 @@ const BOTH = { sea: ['sunset_0', 'sunset_1', 'sunset_2', 'sunset_3', 'sunset_4',
 (async () => {
   // Step 1, ?embed=k&of=n: embed a share of the photos and save them (emb_k.bin, emb_k.json). Step 2, ?cached=n: train.
   const t0 = performance.now(), names = await json('train.json'), fin = await json('final.json');
-  const big = q.has('big'), DIM = big ? 1280 : 1024, PRE = big ? 'embL_' : 'emb_';
+  const big = q.has('big'), DIM = big ? 1280 : 1024, PRE = (big ? 'embL_' : 'emb_') + (q.has('commons') ? 'c' : ''); // ?commons=1: the freely licensed photos (ctrain/, ctest/)
   if (q.has('embed')) {
-    const k = +q.get('embed'), n = +q.get('of'), all = names.map(x => ['train', 'train/' + x]).concat(CL.flatMap(c => [...Array(10).keys()].map(i => ['dev', `${c}_${i}.jpg`])), fin.map(x => ['final', 'final/' + x])).filter((_, i) => i % n === k);
+    const k = +q.get('embed'), n = +q.get('of'), all = (q.has('commons') ? (await json('ctrain/list.json')).map(x => ['train', 'ctrain/' + x]).concat((await json('ctest/list.json')).map(x => ['ctest', 'ctest/' + x])) : names.map(x => ['train', 'train/' + x]).concat(CL.flatMap(c => [...Array(10).keys()].map(i => ['dev', `${c}_${i}.jpg`])), fin.map(x => ['final', 'final/' + x]))).filter((_, i) => i % n === k);
     if (big) { // try another embedder: ?big=1, served next to the photos
       const v = await import('/vendor/vision_bundle.mjs'), f = await v.FilesetResolver.forVisionTasks('/vendor/wasm'), e = await v.ImageEmbedder.createFromOptions(f, { baseOptions: { modelAssetPath: HOST + 'big/mobilenet_v3_large.tflite', delegate: 'CPU' }, runningMode: 'IMAGE', l2Normalize: true });
       embed = c => e.embed(c).embeddings[0].floatEmbedding;
@@ -58,10 +58,10 @@ const BOTH = { sea: ['sunset_0', 'sunset_1', 'sunset_2', 'sunset_3', 'sunset_4',
     for (const [set, u] of all) { const im = await load(u); if (!im) continue; const v = views(im, set === 'train'); meta.push([set, u, v.length]); chunks.push(...v); }
     await post(`${PRE}${k}.bin`, new Blob(chunks)); await post(`${PRE}${k}.json`, JSON.stringify(meta)); return;
   }
-  const tr = [], te = [], fs = [];
-  for (let k = 0; k < +q.get('cached'); k++) {
-    const meta = await json(`${PRE}${k}.json`), F = new Float32Array(await again(async () => (await fetch(HOST + `${PRE}${k}.bin`)).arrayBuffer())); let o = 0;
-    for (const [set, u, n] of meta) { const nm = u.split('/').pop().replace('.jpg', ''), v = []; for (let i = 0; i < n; i++, o += DIM) v.push(F.subarray(o, o + DIM)); ({ train: tr, dev: te, final: fs })[set].push({ n: nm, y: CL.indexOf(nm.split('_')[0]), g: +nm.split('_')[1], v }); }
+  const tr = [], te = [], fs = [], ct = [], B0 = big ? 'embL_' : 'emb_', parts = [...Array(+q.get('cached')).keys()].map(k => B0 + k).concat([...Array(+(q.get('plus') || 0)).keys()].map(k => B0 + 'c' + k)); // &plus=n: also the commons parts
+  for (const part of parts) {
+    const meta = await json(part + '.json'), F = new Float32Array(await again(async () => (await fetch(HOST + part + '.bin')).arrayBuffer())); let o = 0;
+    for (const [set, u, n] of meta) { const nm = u.split('/').pop().replace('.jpg', ''), v = []; for (let i = 0; i < n; i++, o += DIM) v.push(F.subarray(o, o + DIM)); ({ train: tr, dev: te, final: fs, ctest: ct })[set].push({ c: u.startsWith('ctrain') ? 1 : 0, n: nm, y: CL.indexOf(nm.split('_')[0]), g: +nm.split('_')[1], v }); }
   }
   log(`${tr.length} of ${names.length} train, ${te.length} dev, ${fs.length} of ${fin.length} final`);
   const evalSet = (M, S) => { let a1 = 0, a2 = 0, conf = 0, ok = 0; const bad = [], hard = [], per = CL.map(() => [0, 0]);
@@ -79,6 +79,10 @@ const BOTH = { sea: ['sunset_0', 'sunset_1', 'sunset_2', 'sunset_3', 'sunset_4',
   const [X, Y] = flat(tr.filter(o => !o.bad)), M = train(X, Y, { ep: 14 }), r = evalSet(M, te);
   const rep = (t, r) => { show(t, r); log(CL.map((c, i) => `${c} ${r.per[i][0]}/${r.per[i][1]}`).join(', ')); log(r.bad.join(' ')); };
   rep('development test', r);
+  if (ct.length) { // the same without the commons photos in training, to see what they add
+    const [X0, Y0] = flat(tr.filter(o => !o.bad && !o.c)), M0 = train(X0, Y0, { ep: 14 });
+    log(`${tr.filter(o => o.c).length} commons photos in training`); rep('commons test, trained WITHOUT commons', evalSet(M0, ct)); rep('commons test, trained WITH commons', evalSet(M, ct));
+  }
   if (q.get('final')) {
     rep('FINAL test, never used for choices', evalSet(M, fs));
   }

@@ -184,6 +184,7 @@ function mirrorPose(pose) {
     steps: pose.steps && pose.steps.map(([a, b, y]) => [100 - b, 100 - a, y]),
     door: pose.door && [100 - pose.door[1], 100 - pose.door[0], pose.door[2]],
     bench: pose.bench && [100 - pose.bench[1], 100 - pose.bench[0], pose.bench[2]],
+    table: pose.table && [100 - pose.table[1], 100 - pose.table[0], pose.table[2], 100 - (pose.table[3] ?? 50)],
     seat: pose.seat && [100 - pose.seat[1], 100 - pose.seat[0], pose.seat[2]],
     figs: pose.figs.map(f => f.yaw != null ? { ...f, x: 100 - f.x, yaw: -f.yaw, lean: -(f.lean || 0), sh: -(f.sh || 0), hip: -(f.hip || 0), head: f.head && [-f.head[0], f.head[1], -(f.head[2] || 0)],
       al: neg3(f.ar), ar: neg3(f.al), ll: neg3(f.lr), lr: neg3(f.ll) } : ({ ...f, x: 100 - f.x, t: -(f.t ?? 180), h: -(f.h || 0), sh: -(f.sh || 0), hip: -(f.hip || 0), turn: -(f.turn || 0),
@@ -212,12 +213,19 @@ function poseSVG(pose, opts = {}) {
   const steps = (pose.steps || []).map(([a, b, y]) => `<rect x="${a}" y="${y}" width="${b - a}" height="${137 - y}" ${prop}/>`).join('');
   const door = pose.door ? `<path d="M${pose.door[0]} 137V${pose.door[2]}H${pose.door[1]}V137" fill="none" stroke="rgba(120,135,165,.55)" stroke-width="2.4" stroke-dasharray="3.4 2.2"/>` : '';
   const bench = pose.bench ? [0, 7.5, 15].map(d => `<rect x="${pose.bench[0]}" y="${pose.bench[2] + d}" width="${pose.bench[1] - pose.bench[0]}" height="4.6" rx="1.4" fill="rgba(150,160,185,.62)" stroke="rgba(120,135,165,.8)" stroke-width=".7"/>`).join('') : '';
+  // a round café table in front, with a cup: table: [x0, x1, y, cupX]
+  let table = '';
+  if (pose.table) {
+    const [a, b, y, cup = 50] = pose.table, cx = (a + b) / 2, r = (b - a) / 2;
+    table = `<path d="M${f1(cx - 1.6)} ${f1(y + 3)}V135h3.2V${f1(y + 3)}z" fill="rgba(110,116,130,.75)"/><ellipse cx="${f1(cx)}" cy="${f1(y + 1.6)}" rx="${f1(r)}" ry="${f1(r * 0.17)}" fill="rgba(120,126,142,.9)"/><ellipse cx="${f1(cx)}" cy="${y}" rx="${f1(r)}" ry="${f1(r * 0.17)}" fill="rgba(214,217,224,.93)" stroke="rgba(120,135,165,.7)" stroke-width=".5"/>`
+      + `<g transform="translate(${f1(cup)} ${f1(y + 0.8)})"><ellipse cx="0" cy="0" rx="4.4" ry="1.1" fill="#f7f7f5" stroke="#a9adb8" stroke-width=".35"/><path d="M-2.6 -3.6h5.2c0 2.400 -.9 3.700 -2.600 3.700s-2.600 -1.300 -2.600 -3.700z" fill="#fff" stroke="#a9adb8" stroke-width=".35"/><ellipse cx="0" cy="-3.6" rx="2.6" ry=".7" fill="#8a5a3c"/></g>`;
+  }
   const figs = pose.figs.map(f => figure(f, uid)).join('');
   // a soft shadow where the feet meet the ground (or under the seat)
   const bd = boundsOf(pose.figs), gy = pose.seat ? pose.seat[2] + 0.5 : bd.y1 - 0.6;
   const ground = `<ellipse cx="${f1((bd.x0 + bd.x1) / 2)}" cy="${f1(Math.min(131, gy))}" rx="${f1((bd.x1 - bd.x0) * 0.62 + 4)}" ry="3.2" fill="url(#${uid}G)"/>`;
   const flip = opts.flip ? ' transform="translate(100 0) scale(-1 1)"' : '';
-  return `<svg viewBox="0 0 100 133" xmlns="http://www.w3.org/2000/svg"${opts.size ? ` width="${opts.size[0]}" height="${opts.size[1]}"` : ''}><defs>${filt}</defs><g${flip}>${seat}${wall}${steps}${door}${pose.seat || pose.steps ? '' : ground}${pose.rail && !pose.rail[1] ? rail : ''}${figs}${pose.rail && pose.rail[1] ? rail : ''}${bench}</g></svg>`;
+  return `<svg viewBox="0 0 100 133" xmlns="http://www.w3.org/2000/svg"${opts.size ? ` width="${opts.size[0]}" height="${opts.size[1]}"` : ''}><defs>${filt}</defs><g${flip}>${seat}${wall}${steps}${door}${pose.seat || pose.steps || pose.table ? '' : ground}${pose.rail && !pose.rail[1] ? rail : ''}${figs}${pose.rail && pose.rail[1] ? rail : ''}${bench}${table}</g></svg>`;
 }
 const boundsCache = new Map();
 function poseBounds(pose) {
@@ -474,6 +482,22 @@ const POSES = [
   { id: 'w3-hairback', name: 'From behind, hand in the hair', tags: ['women', 'standing', 'back', 'view'], figs: [{ g: 'f', x: 50, y: 82, yaw: 186, hip: 4, head: [16, -6, 5], al: [12, -80, 16, 0], ar: [112, 84, 142, -96], ll: [5, -40, 3, 180], lr: [12, 40, 12, 180] }] },
   { id: 'm3-glasses', name: 'Fix the sunglasses', tags: ['men', 'standing'], figs: [{ g: 'm', x: 50, y: 81, yaw: 8, hip: -2, head: [-18, 12, 0], al: [72, -50, 134, 74], ar: [18, 80, 36, -40], ll: [9, -80, 4, -60], lr: [12, 60, 8, 40] }] },
   { id: 'm3-openstance', name: 'Feet apart, thumbs in pockets', tags: ['men', 'standing'], figs: [{ g: 'm', x: 50, y: 81, yaw: -6, sh: 2, head: [10, 4, 3], al: [22, -96, 40, 52], ar: [22, 96, 40, -52], ll: [11, -84, 5, -80], lr: [11, 84, 5, 80] }] },
+  // at a café table
+  { id: 'w3-cafecheek', name: 'Cheek in hand', tags: ['women', 'cafe', 'sitting'], table: [10, 90, 100, 66], figs: [{ g: 'f', x: 50, y: 111, s: 1.25, yaw: 6, bend: 12, head: [-6, 4, -12], al: [44, -24, 146, 62], ar: [34, 30, 78, -50], ll: [84, -14, 6, 0], lr: [84, 14, 6, 0] }] },
+  { id: 'w3-cafesip', name: 'Mid-sip, looking away', tags: ['women', 'cafe', 'sitting', 'side'], table: [4, 72, 100, 22], figs: [{ g: 'f', x: 62, y: 111, s: 1.25, yaw: -48, bend: 4, head: [-14, 2, 0], al: [36, -10, 118, 22], ar: [42, 20, 128, -26], ll: [84, -8, 6, 0], lr: [88, 4, 14, -30] }] },
+  { id: 'w3-cafepoint', name: 'Both hands up', tags: ['women', 'cafe', 'sitting', 'fun'], table: [10, 90, 102, 50], figs: [{ g: 'f', x: 50, y: 113, s: 1.25, yaw: -4, bend: -3, head: [4, -4, 6], al: [46, -86, 168, -70], ar: [46, 86, 168, 70], ll: [84, -14, 6, 0], lr: [84, 14, 6, 0] }] },
+  { id: 'w3-cafechair', name: 'Sideways on the chair', tags: ['women', 'cafe', 'sitting', 'side'], seat: [40, 80, 106], table: [-4, 40, 94, 16], figs: [{ g: 'f', x: 60, y: 103, s: 1.05, yaw: -52, bend: 6, head: [40, 0, -4], al: [34, -20, 74, -10], ar: [46, 10, 70, -40], ll: [80, 0, 6, 0], lr: [92, -4, 26, -10] }] },
+  { id: 'm3-cafethink', name: 'Hand at the mouth, look aside', tags: ['men', 'cafe', 'sitting'], table: [10, 90, 102, 70], figs: [{ g: 'm', x: 50, y: 113, s: 1.2, yaw: 14, bend: 10, head: [46, 6, 0], al: [26, -30, 82, 54], ar: [46, 20, 148, -40], ll: [84, -16, 6, 0], lr: [84, 16, 6, 0] }] },
+  { id: 'm3-cafeback', name: 'Lean back, arm over the chair', tags: ['men', 'cafe', 'sitting'], table: [2, 70, 103, 34], figs: [{ g: 'm', x: 56, y: 113, s: 1.2, yaw: -24, bend: -10, head: [50, -2, 0], al: [36, 6, 74, 10], ar: [62, 128, 30, 100], ll: [84, -16, 6, 0], lr: [82, 22, 6, 0] }] },
+  { id: 'c3-cafetalk', name: 'Across the table', tags: ['couples', 'cafe', 'sitting', 'side'], table: [26, 74, 102, 60], figs: [
+    { g: 'm', x: 15, y: 112, s: 1.08, yaw: 74, bend: 12, head: [6, 2, 0], al: [42, -6, 84, 14], ar: [36, 14, 92, -10], ll: [84, 0, 8, 0], lr: [82, 8, 14, 0] },
+    { g: 'f', x: 85, y: 112, s: 1.08, yaw: -74, bend: 14, head: [-6, -2, 8], al: [40, -10, 86, 8], ar: [46, 8, 140, -14], ll: [82, -8, 14, 0], lr: [84, 0, 8, 0] }] },
+  { id: 'c3-cafeclose', name: 'Same side of the table', tags: ['couples', 'cafe', 'sitting'], table: [8, 92, 103, 72], figs: [
+    { g: 'm', x: 36, y: 113, s: 1.12, yaw: 14, lean: 3, head: [20, 6, 6], al: [30, -20, 80, 40], ar: [50, 104, 40, 80], ll: [84, -14, 6, 0], lr: [84, 14, 6, 0] },
+    { g: 'f', x: 62, y: 114, s: 1.12, yaw: -12, bend: 6, lean: -6, head: [-8, 0, -16], al: [36, -10, 80, 30], ar: [38, 24, 82, -40], ll: [84, -14, 6, 0], lr: [84, 14, 6, 0] }] },
+  { id: 'c3-runaway', name: 'Run off, arms wide', tags: ['couples', 'standing', 'back', 'view', 'fun'], figs: [
+    { g: 'm', x: 34, y: 88, s: .84, yaw: 170, bend: 6, al: [18, -88, 26, -90], ar: [96, 92, 104, 90], ll: [30, 0, 40, 180], lr: [16, 180, 62, 180] },
+    { g: 'f', x: 68, y: 89.5, s: .84, yaw: 190, bend: 6, head: [30, 0, 0], al: [96, -92, 104, -90], ar: [18, 88, 26, 90], ll: [18, 180, 66, 180], lr: [30, 0, 40, 180] }] },
   { id: 'c3-backs', name: 'Back to back, side on', tags: ['couples', 'standing', 'side'], figs: [
     { g: 'f', x: 42, y: 83, s: .94, yaw: -88, bend: -3, head: [0, -10, 0], al: [8, 180, 14, 0], ar: [8, 180, 14, 0], ll: [8, 0, 2, 180], lr: [3, 180, 5, 180] },
     { g: 'm', x: 56, y: 81, s: .97, yaw: 88, bend: -3, head: [0, -4, 0], al: [8, 180, 22, 0], ar: [10, 170, 24, 0], ll: [3, 180, 5, 180], lr: [10, 0, 2, 180] }] },
@@ -520,7 +544,7 @@ const POSES = [
   { id: 'f-star', name: 'Star jump', tags: ['fun', 'women'], figs: [W(50, 72, { la: [-128, -130], ra: [128, 130], ll: [-28, -30], rl: [28, 30] })] }
 ];
 
-const CATS = [['all', 'All'], ['ideas', '✦ Photo ideas'], ['fav', '♥ Favourites'], ['mine', 'My poses'], ['women', 'Women'], ['men', 'Men'], ['couples', 'Couples'], ['friends', 'Friends'], ['photo', 'From photos'], ['scene', 'Lean & sit'], ['side', 'From the side'], ['back', 'From behind'], ['view', 'Views'], ['stairs', 'Stairs'], ['door', 'Doorways'], ['bench', 'Benches'], ['sitting', 'Sitting'], ['selfie', 'Selfie'], ['fun', 'Fun']];
+const CATS = [['all', 'All'], ['ideas', '✦ Photo ideas'], ['fav', '♥ Favourites'], ['mine', 'My poses'], ['women', 'Women'], ['men', 'Men'], ['couples', 'Couples'], ['friends', 'Friends'], ['photo', 'From photos'], ['scene', 'Lean & sit'], ['side', 'From the side'], ['back', 'From behind'], ['view', 'Views'], ['stairs', 'Stairs'], ['door', 'Doorways'], ['bench', 'Benches'], ['cafe', 'Café'], ['sitting', 'Sitting'], ['selfie', 'Selfie'], ['fun', 'Fun']];
 // ---------- poses traced from real photos (poses-photo.js): figures come without a position,
 // so stand them in the box, feet on the ground, and give seated ones a seat
 function boundsOf(figs) {

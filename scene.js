@@ -6,7 +6,7 @@
    Loaded in the background after the camera starts. Nothing is sent anywhere; without it the app works as before. */
 (() => {
 const BASE = new URL('.', document.currentScript.src).href;
-let vision, files, embedder, poser;
+let vision, files, embedder, poser, facer;
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 // a dropped connection shouldn't switch the AI off for good: try a few times (a failed import needs a new address)
 async function retry(fn, n = 4) { for (let i = 0; ; i++) try { return await fn(i); } catch (e) { if (i >= n - 1) throw e; await sleep(600 * (i + 1)); } }
@@ -22,6 +22,8 @@ const make = (kind, model, opts) => retry(async () => {
 let loadingE, loadingP;
 const loadScene = () => loadingE || (loadingE = make('ImageEmbedder', 'mobilenet_v3_small.tflite', { l2Normalize: true }).then(e => embedder = e));
 const loadPose = () => loadingP || (loadingP = make('PoseLandmarker', 'pose_landmarker_lite.task', { numPoses: 3, minPoseDetectionConfidence: 0.5 }).then(p => poser = p));
+let loadingF;
+const loadFace = () => loadingF || (loadingF = make('FaceDetector', 'blaze_face_short_range.tflite', { minDetectionConfidence: 0.6 }).then(f => facer = f));
 /** 1024 numbers that describe the picture (canvas or image). */
 const embed = src => embedder ? embedder.embed(src).embeddings[0].floatEmbedding : null;
 /** Probabilities per scene type, best first: [{ id, p }, …]. Types can overlap (a sunset over the sea). */
@@ -48,8 +50,17 @@ function personP(src, l, M = window.SIGHTLINE_PERSON_MODEL) {
 /** Everyone clearly in view: [landmarks, …]. If only one is found, look again at the left and right part: people who touch are easily taken for one. */
 const part = document.createElement('canvas');
 function people(src, deep = true) {
-  const found = bodies(src, deep);
-  return found && (deep ? found.filter(l => personP(src, l) > 0.5) : found);
+  let found = bodies(src, deep);
+  if (found && deep) { found = found.filter(l => personP(src, l) > 0.5); if (found.length === 1 && facesAt(src, found[0]) > 1) found.count = 2; }
+  return found; // count: 2 when a second face shows somebody whose body wasn't found (a tight hug)
+}
+/** How many faces there are around one body. Two people in a hug look like one body, but often still show two faces. */
+const fc = document.createElement('canvas'); fc.width = fc.height = 256;
+function facesAt(src, l) {
+  if (!facer) return 0;
+  const W = src.naturalWidth || src.width, H = src.naturalHeight || src.height, top = Math.min(...l.slice(0, 11).map(p => p.y)) * H, body = Math.max(20, (l[23].y + l[24].y) / 2 * H - top), side = body * 1.1;
+  const x = fc.getContext('2d'); x.fillStyle = '#777'; x.fillRect(0, 0, 256, 256); x.imageSmoothingQuality = 'high'; x.drawImage(src, (l[11].x + l[12].x) / 2 * W - side / 2, top - side * 0.22, side, side, 0, 0, 256, 256);
+  return facer.detect(fc).detections.filter(d => { const w = d.boundingBox.width / 256 * side; return w > body * 0.14 && w < body * 0.6; }).length;
 }
 function bodies(src, deep = true) {
   if (!poser) return null;
@@ -83,5 +94,5 @@ function photoPeople(img, max = 3) {
   out.sort((a, b) => tall(b) - tall(a));
   return out.filter(o => tall(o) > tall(out[0]) * 0.5).slice(0, max);
 }
-window.SightlineScene = { photoPeople, bodies, bodyCrop, loadScene, loadPose, embed, classify, people, get ready() { return !!embedder; }, get poseReady() { return !!poser; } };
+window.SightlineScene = { photoPeople, loadFace, facesAt, bodies, bodyCrop, loadScene, loadPose, embed, classify, people, get ready() { return !!embedder; }, get poseReady() { return !!poser; } };
 })();
