@@ -50,7 +50,7 @@ function clipEmbed(src, x = 0, y = 0, w = src.width, h = src.height) {
 }
 /** The trained places, plus a café, snow, a skyline… when the text model is sure of it. */
 function withExtra(base, ext) {
-  const X = window.SIGHTLINE_EXTRA_MODEL.extra, top = ext[0], need = { car: 0.5, skyline: 0.6 }[top.id] || 0.75, k = X.includes(top.id) && top.p > need ? Math.max(top.p, 0.7) : 0;
+  const X = window.SIGHTLINE_EXTRA_MODEL.extra, top = ext[0], need = { car: 0.5, skyline: 0.6, pool: 0.9 }[top.id] || 0.75, k = X.includes(top.id) && top.p > need ? Math.max(top.p, 0.7) : 0;
   return base.map(b => ({ id: b.id, p: b.p * (1 - k) })).concat(X.map(id => ({ id, p: k && id === top.id ? k : 0 }))).sort((a, b) => b.p - a.p);
 }
 /** How beautiful a view is, 0..1: ordinary photos sit around .45, the kind people save around .8. v: a TinyCLIP embedding. */

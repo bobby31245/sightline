@@ -40,7 +40,8 @@ const S = {
   sug: null, target: null, aligned: false, trk: null, frameNo: 0,
   busy: false, lastHint: '',
   tgt: null,
-  live: { on: store.get('live', true), kinds: { shot: true, detail: true, solo: true, couple: true, ...store.get('liveKinds', {}) }, cands: [], last: 0, nextId: 1 }
+  tips: store.get('tips', false), looking: null, find: null, figTip: '', figTipTo: 0,
+  live: { on: store.get('tips', false), kinds: { shot: true, detail: true, solo: true, couple: true }, cands: [], last: 0, nextId: 1 }
 };
 const ratio = () => RATIOS[S.ratioIdx].r;
 
@@ -83,7 +84,8 @@ function confirmSheet(title, body, okLabel) {
 /* =========================================================
    Camera
    ========================================================= */
-async function startCamera(lens = 'wide') {
+async function startCamera(lens = 'wide') { stall.starting++; try { await startCamera2(lens); } finally { stall.starting--; } }
+async function startCamera2(lens) {
   if (!navigator.mediaDevices?.getUserMedia) throw new Error('nocam');
   stopCamera();
   const base = { width: { ideal: 4032 }, height: { ideal: 3024 }, frameRate: { ideal: 30 } };
@@ -137,6 +139,32 @@ document.addEventListener('visibilitychange', async () => {
   if (!t || t.readyState === 'ended') { try { await startCamera(S.lens); } catch {} }
   else video.play().catch(() => {});
 });
+
+/* ---------- an iPhone can pause the camera (a call, another app, too little memory). The picture then goes black without any error, so keep an eye on it:
+   hide the tips, take no black photos, and start the camera again */
+const stall = { on: false, since: 0, tries: 0, tried: 0, t: -1, tAt: 0, starting: 0 }, stallCv = mkCanvas(24, 32);
+function noPicture(now = performance.now()) {
+  const k = S.stream && S.stream.getVideoTracks()[0];
+  if (!k || k.readyState === 'ended') return 'ended';
+  if (k.muted) return 'muted';
+  if (video.paused) return 'paused';
+  if (video.currentTime !== stall.t) { stall.t = video.currentTime; stall.tAt = now; } else if (now - stall.tAt > 3000) return 'frozen';
+  const x = ctx2d(stallCv, true); x.drawImage(video, 0, 0, 24, 32); const d = x.getImageData(0, 0, 24, 32).data; // even a dark room has some noise; a paused camera is exactly black
+  for (let i = 0; i < d.length; i += 4) if (d[i] > 3 || d[i + 1] > 3 || d[i + 2] > 3) return '';
+  return 'black';
+}
+async function restartCamera() { stall.tried = performance.now(); try { await startCamera(S.lens); } catch (e) { console.warn(e); } }
+setInterval(() => {
+  const el = $('#stall'), now = performance.now(); if (S.screen !== 'cam' || document.hidden || stall.starting || !S.vw || capturing) { stall.tAt = now; return; }
+  const why = noPicture(now);
+  if (!why) { if (stall.on) { stall.on = false; el.hidden = true; S.lastHint = ''; } if (now - stall.tried > 8000) stall.tries = 0; stall.since = 0; return; }
+  stall.since = stall.since || now; if (why === 'paused') video.play().catch(() => {});
+  if (now - stall.since < 700) return;
+  if (!stall.on) { stall.on = true; S.looking = null; cancelSug(true); S.live.cands = []; el.hidden = false; }
+  const again = stall.tries < 4; el.classList.toggle('stuck', !again); el.lastChild.textContent = again ? 'Starting it again…' : 'Tap to start it again';
+  if (again && now - stall.since > 2200 && now - stall.tried > 4000) { stall.tries++; restartCamera(); } // often it comes back by itself first
+}, 500);
+$('#stall').onclick = () => { stall.tries = 0; stall.since = performance.now(); restartCamera(); };
 
 /* ---------- geometry: view rect is the part of the sensor that's on screen */
 function baseSize() {
@@ -851,7 +879,7 @@ async function scan() {
   if (!S.vw || S.busy) return;
   S.busy = true;
   S.follow = false; S.aligned = false; S.anim = null;
-  cancelSug(true);
+  cancelSug(true); if (S.pose) clearPose(true);
   vf.classList.add('scanning'); scanBtn.classList.add('busy');
   setHint('Looking for the shot…', 'y');
   const t0 = performance.now();
@@ -879,7 +907,6 @@ async function scan() {
   setTarget(shifted(ideas[0], m0));
 }
 function setTarget(R) {
-  setShown($('#advice'), false);
   S.info = { name: R.name || (R.kind === 'detail' ? 'detail' : 'shot'), tip: R.tip || 'Hold still for best results', line: R.line || null, kind: R.kind, ev: R.ev || 0 };
   $('#boxLabel').textContent = S.info.name;
   S.target = clampRect(R);
@@ -891,28 +918,64 @@ function setTarget(R) {
   scanBtn.classList.add('x'); scanBtn.setAttribute('aria-label', 'Clear suggestion');
   const n = S.sug.list.length;
   $('#nextIdea').hidden = n < 2;
-  $('#nextIdea').textContent = `Idea ${S.sug.idx + 1} of ${n} ›`;
+  $('#nextIdea').textContent = `Next ${S.sug.idx + 1}/${n}`;
   if (S.info.kind === 'detail' || S.target.w < S.view.w * 0.4) { setHint(`${S.info.name[0].toUpperCase() + S.info.name.slice(1)}. Zoom in on it.`, 'y'); S.hintHold = performance.now() + 2200; return; }
   setHint('Size the frame. It locks when you let go.', 'y');
   S.hintHold = performance.now() + 2200;
 }
 function cancelSug(silent) {
   const had = !!S.sug;
-  S.sug = null; S.target = null; S.tgt = null; S.aligned = false; S.follow = false;
-  box.hidden = true; cross.classList.remove('on'); shutter.classList.remove('ready'); $('#readyChip').hidden = true;
+  S.sug = null; S.find = null; S.target = null; S.tgt = null; S.aligned = false; S.follow = false;
+  box.hidden = true; cross.classList.remove('on'); shutter.classList.remove('ready');
   scanBtn.classList.remove('x'); scanBtn.setAttribute('aria-label', 'Find a shot');
   $('#nextIdea').hidden = true;
   if (!silent) setHint(DEFAULT_HINT);
   if (had && S.view && !silent) animateView(centered(baseSize().w / S.view.w));
 }
 $('#nextIdea').onclick = () => {
+  if (S.find) { const F = S.find; F.idx = (F.idx + 1) % F.list.length; showFind(F); return; }
   const sg = S.sug; if (!sg) return;
   sg.idx = (sg.idx + 1) % sg.list.length;
   S.anim = null;
   if (S.aligned) S.view = centered(baseSize().w / S.view.w);
   setTarget(shifted(sg.list[sg.idx], sg.total0));
 };
-scanBtn.onclick = () => { if (S.sug) cancelSug(); else scan(); };
+scanBtn.onclick = () => { if (S.looking) { endLook(); setHint(DEFAULT_HINT); } else if (S.sug || S.pose) { const p = S.pose; cancelSug(); if (p) clearPose(true); setHint(DEFAULT_HINT); } else look(); };
+
+/* ---------- one tap on the spark: look for a few seconds, then show one idea at a time. In between nothing runs and nothing covers the picture */
+const placeName = () => S.scene ? S.scene.name.split(' · ')[0] + ' · ' : '';
+const spotLabel = c => c.thing ? THING_LABEL[c.thing.kind] : c.step ? 'Sit on the steps' : c.prop ? PROP_LABEL[c.prop] : c.kind === 'solo' ? 'Stand on the figure' : 'Stand on the figures';
+function endLook() { S.looking = null; S.live.on = S.tips; vf.classList.remove('scanning'); scanBtn.classList.remove('busy'); }
+function foundIdeas() { // best first; the kind of photo that suits the place leads
+  const m = motion(), L = S.live.cands.map(c => ({ c, R: shifted(c.r, c.t0, m) })).filter(o => o.c.conf >= 0.6 && visibleShare(o.R, S.view) > 0.7).sort((p, q) => q.c.conf - p.c.conf);
+  drawAdvice(); const first = S.whoPick === 'solo' || S.whoPick === 'couple' ? S.whoPick : S.advice ? S.advice.kind : 'view', of = k => L.filter(o => o.c.kind === k).map(o => o.c), shots = of('shot');
+  const order = first === 'solo' ? ['solo', 'shot', 'couple'] : first === 'couple' || first === 'group' ? ['couple', 'shot', 'solo'] : ['shot', 'solo', 'couple'];
+  return order.map(k => k === 'shot' ? shots[0] : of(k)[0]).concat(shots[1], of('detail')[0]).filter(Boolean).slice(0, 4);
+}
+async function look() {
+  if (!S.vw || S.busy || S.looking || stall.on) return;
+  const L = S.live, t0 = performance.now(), me = S.looking = {};
+  cancelSug(true); if (S.pose) clearPose(true); if (S.idea) endIdea();
+  S.anim = null; vf.classList.add('scanning'); scanBtn.classList.add('busy');
+  Object.assign(L, { on: true, cands: [], best: null, job: null, jobAt: 0, last: 0 }); S.scene = null; S.advice = null; S.things = []; aiProb = null; sceneHits = 0; aiLast = objLast = poseLast = -1e5; S.lookedAt = 0;
+  let list = [];
+  while (performance.now() - t0 < 6000) {
+    setHint((S.speed || 0) > 0.03 ? 'Hold the phone still…' : 'Looking for the photo…', 'y');
+    await sleep(120); if (S.looking !== me) return; if (S.screen !== 'cam') { endLook(); return; }
+    const t = performance.now() - t0, ai = AI && AI.placeState === 'ready'; list = foundIdeas();
+    if (t > 1300 && list.length && (!ai || S.lookedAt > t0) && (t > 3600 || !ai || (L.best && L.best.length && list.some(c => c.kind === 'shot') && objLast > 0))) break;
+  }
+  endLook();
+  if (!list.length) { scan(); return; } // the AI isn't there yet, or nothing settled: the quick search
+  showFind({ list, idx: 0 });
+}
+function showFind(F) {
+  const c = F.list[F.idx], R = shifted(c.r, c.t0); if (S.aligned) S.view = centered(baseSize().w / S.view.w);
+  cancelSug(true); if (S.pose) clearPose(true); S.anim = null; S.find = F;
+  if (c.kind === 'shot' || c.kind === 'detail') { S.sug = { list: [{ ...R, kind: c.kind, name: c.name, tip: c.tip, line: null, ev: c.ev }], idx: 0, total0: motion().slice() }; setTarget(S.sug.list[0]); if (c.kind === 'shot') setHint(`${placeName()}aim at the frame, or tap it`, 'y'); }
+  else useSpot(c);
+  $('#nextIdea').hidden = F.list.length < 2; $('#nextIdea').textContent = `Next ${F.idx + 1}/${F.list.length}`;
+}
 
 /* ---------- box drag & resize */
 let drag = null;
@@ -927,7 +990,7 @@ box.addEventListener('pointermove', e => {
   if (!drag) return;
   const dx = e.clientX - drag.x0, dy = e.clientY - drag.y0;
   if (!drag.moved && Math.hypot(dx, dy) < 7) return;
-  if (!drag.moved) { drag.moved = true; box.classList.add('dragging'); S.follow = false; S.aligned = false; cross.classList.remove('on'); box.classList.remove('locked'); $('#readyChip').hidden = true; if (S.info) S.info.line = null; }
+  if (!drag.moved) { drag.moved = true; box.classList.add('dragging'); S.follow = false; S.aligned = false; cross.classList.remove('on'); box.classList.remove('locked'); if (S.info) S.info.line = null; }
   const k = S.view.w / S.vfW, r = ratio(), T = { ...drag.T };
   if (drag.mode === 'move') { T.x += dx * k; T.y += dy * k; }
   else {
@@ -959,7 +1022,6 @@ function lockOn() {
   box.classList.add('locked'); cross.classList.add('on'); shutter.classList.add('ready');
   setHint(S.info ? S.info.tip : 'Locked on. Hold steady and shoot.', 'g');
   if (S.info && S.info.ev) suggestEv(S.info.ev, S.info.ev < -0.5 ? 'Keeps the glow' : 'Keeps the highlights');
-  const rc = $('#readyChip'); rc.firstChild.textContent = (S.info ? S.info.name : 'Locked') + ' · '; rc.hidden = false;
   try { navigator.vibrate && navigator.vibrate(12); } catch {}
 }
 
@@ -998,7 +1060,7 @@ function guide(now) {
   if (S.aligned) {
     if (iou(V, clampRect(T)) < 0.55 || inside < 0.6) { // lost it (moved too far for the sensor)
       S.aligned = false; S.follow = false;
-      box.classList.remove('locked'); cross.classList.remove('on'); shutter.classList.remove('ready'); $('#readyChip').hidden = true;
+      box.classList.remove('locked'); cross.classList.remove('on'); shutter.classList.remove('ready');
       S.view = centered(baseSize().w / S.view.w);
     } else return;
   }
@@ -1020,13 +1082,14 @@ function loop(now) {
   requestAnimationFrame(loop);
   if (S.screen !== 'cam' || !S.vw || !S.view) return;
   S.frameNo++;
-  const needTrk = (S.sug || S.live.on) && video.readyState >= 2;
+  const needTrk = (S.sug || S.live.on || S.find) && video.readyState >= 2;
   if (!needTrk) { if (S.trk) resetTracker(); }
   else if (!S.trk) startTracker();
   else if ((S.frameNo & 1) === 0) track();
   if (S.tgt && !drag) S.target = shifted(S.tgt.rect, S.tgt.t0);
   if (S.live.on && !S.sug && !S.busy && !capturing && now - S.live.last > 650 && video.readyState >= 2) liveAnalyze();
-  aiStep(now);
+  if (!stall.on) aiStep(now);
+  if (S.comp && !S.live.on && !S.sug && !S.pose && now - S.live.last > 700) styleStep();
   if (S.anim) stepAnim(now);
   else if (S.follow && S.target) {
     const g = clampRect(S.target);
@@ -1034,7 +1097,7 @@ function loop(now) {
     S.zoom = baseSize().w / S.view.w;
   }
   applyView(); drawBox(); guide(now); drawGuide(); renderLive(); drawLevel();
-  if ((S.frameNo & 7) === 0) buildZoomBar();
+  if ((S.frameNo & 7) === 0) { buildZoomBar(); sayHint(); }
 }
 requestAnimationFrame(loop);
 
@@ -1062,7 +1125,7 @@ function aiStep(now) {
   if (!AI || S.busy || capturing || S.anim || video.readyState < 2) return;
   if (S.live.on && !S.sug && rateStep()) return; // one small job per frame keeps the picture smooth
   const two = S.pose && (POSES.find(p => p.id === S.pose.id)?.figs.length || 1) > 1;
-  if (AI.poseReady && now - poseLast > (S.pose ? (two ? 900 : 420) : 1300)) { // people
+  if (AI.poseReady && (S.pose || S.live.on) && now - poseLast > (S.pose ? (two ? 900 : 420) : 1300)) { // people
     poseLast = now;
     try {
       // the thorough look (is it really a person, are there two?) costs more: with a solo pose only now and then
@@ -1077,7 +1140,7 @@ function aiStep(now) {
       const P = S.pose && POSES.find(p => p.id === S.pose.id), m = P && ls.length ? Coach.match(poseLimbs(P, S.pose.flip), ls, ratio()) : null;
       S.match = m ? { score: S.match ? lerp(S.match.score, m.score, 0.5) : m.score, hint: m.hint } : null;
     } catch (e) { poseLast = now + 5000; }
-    drawMatch(); if (S.live.on) drawAdvice(); drawAngle(); return;
+    drawMatch(); if (S.live.on) drawAdvice(); angleTip(); return;
   }
   if (AI.canFind && S.live.on && !S.sug && !S.pose && now - objLast > 2600 && (S.speed || 0) < 0.02) { // something to sit on or lean against
     objLast = now;
@@ -1093,7 +1156,7 @@ function aiStep(now) {
     const mv = motion().slice(), vw = { ...S.view };
     AI.place(aiFrame()).then(({ places: r, who, seat, beauty, rules }) => {
       placing = false; if (rules) { const o = Object.fromEntries(rules.map(q => [q.id, q.p])); if (S.mirror) o.symmetry = Comp.symmetryP(S.mirror.q); S.rules = S.rules ? Object.fromEntries(Object.keys(o).map(k => [k, lerp(S.rules[k], o[k], 0.6)])) : o; } if (beauty != null) judgeView(beauty, mv, vw); if (who) { S.who = who; S.whoAt = performance.now(); S.seat = seat; }
-      if (!r.length || !S.live.on) return;
+      S.lookedAt = performance.now(); if (!r.length || !S.live.on) return;
       const o = Object.fromEntries(r.map(q => [q.id, q.p]));
       { const car = S.things && performance.now() - S.thingsAt < 6000 && S.things.find(t => t.kind === 'car'); if (car && car.p > 0.6 && car.h > 0.26 && o.street < 0.5 && !o.car) { for (const k in o) o[k] *= 0.3; o.car = 0.7; } } // one car that fills the view: the object model sees it better
       if (o.mirror && !(S.phoneAt && performance.now() - S.phoneAt < 5000)) { const m = 1 - o.mirror; for (const k in o) o[k] = k === 'mirror' ? 0 : o[k] / Math.max(m, 0.05); } // a mirror selfie shows a phone; without one it's just a room
@@ -1102,19 +1165,23 @@ function aiStep(now) {
       // two looks in a row that disagree with what is shown (or that agree there is something), then it changes
       sceneHits = id === (S.scene ? S.scene.key : '') ? 0 : sceneHits + 1;
       if (sceneHits >= (S.scene ? 2 : 1)) { S.scene = sc; sceneHits = 0; S.live.cands = S.live.cands.filter(c => c.kind === 'shot' || c.kind === 'detail'); }
-      drawAdvice(); drawAngle();
+      drawAdvice(); angleTip();
     }).catch(() => { placing = false; aiLast = performance.now() + 4000; });
   }
 }
 /* composition: the rule the picture follows, or the style picked by hand */
 S.comp = store.get('comp', '');
 function ruleNow() { if (S.comp) return S.comp; if (!S.rules) return ''; const [id, p] = Object.entries(S.rules).sort((x, y) => y[1] - x[1])[0]; return p > 0.4 ? id : ''; }
-const styleBtn = $('#styleRule'), nameStyle = () => { styleBtn.textContent = S.comp ? Comp.RULES[S.comp].name : 'Auto style'; styleBtn.classList.toggle('on', !!S.comp); };
+const styleBtn = $('#styleRule'), nameStyle = () => { styleBtn.querySelector('span').textContent = S.comp ? Comp.RULES[S.comp].name : 'Auto style'; styleBtn.classList.toggle('on', !!S.comp); };
 nameStyle();
 styleBtn.onclick = () => { const L = ['', ...Comp.ORDER]; S.comp = L[(L.indexOf(S.comp) + 1) % L.length]; store.set('comp', S.comp); nameStyle(); S.live.best = null; S.live.jobAt = 0; S.live.cands = []; toast(S.comp ? Comp.RULES[S.comp].tip : 'Picks the style that fits the scene', 2600); };
 let guideWas = '';
 function drawCompGuide(M) {
-  const r = S.live.on && !S.sug && !S.pose && !S.people ? ruleNow() : '', g = r ? Comp.guide(r, M) : ''; if (g === guideWas) return; guideWas = g; $('#compGuide').innerHTML = g;
+  const r = !S.sug && !S.pose ? S.comp : '', g = r ? Comp.guide(r, M) : ''; if (g === guideWas) return; guideWas = g; $('#compGuide').innerHTML = g;
+}
+function styleStep() { // a style you picked yourself: show its lines while you aim
+  S.live.last = performance.now(); const V = S.view, ah = Math.round(160 / ratio()), M = analyze(grabView(V, 160, ah).data, 160, ah), ax = Comp.mirrorAxis(M);
+  S.mirror = { q: ax.q, x: S.mirror ? lerp(S.mirror.x, ax.x, 0.6) : ax.x, at: performance.now() }; drawCompGuide(M);
 }
 /** Crops of cv, looked at one by one by TinyCLIP: the most beautiful one that follows the wanted rule comes first. C: rects in cv pixels. */
 async function judgeCrops(cv, C) {
@@ -1164,33 +1231,40 @@ let best = null, viewNow = null;
 function judgeView(b, m, V) {
   const now = performance.now(); viewNow = viewNow == null || now - S.viewAt > 5000 ? b : lerp(viewNow, b, 0.6); S.viewAt = now; S.viewScore = viewNow;
   if (!best || now - best.at > 20000 || viewNow > best.b) best = { b: viewNow, m, V, at: now };
-  drawView();
 }
-function drawView() {
-  const el = $('#viewMeter'), on = S.live.on && !S.sug && !S.pose && !S.idea && !S.people && viewNow != null && performance.now() - S.viewAt < 5000; setShown(el, on); if (!on) return;
-  const p = Math.round(viewNow * 100); let t = p >= 78 ? 'Beautiful, take it' : p >= 62 ? 'Nice view' : p >= 45 ? 'Look around a bit' : 'Keep looking', back = '';
-  if (best && best.b - viewNow > 0.12 && best.b > 0.55) { // you passed something nicer: which way back?
+function viewTip() { // you passed something nicer: which way back?
+  if (viewNow == null || performance.now() - S.viewAt > 5000) return '';
+  if (best && best.b - viewNow > 0.12 && best.b > 0.55) {
     const R = shifted({ x: best.V.x, y: best.V.y, w: best.V.w, h: best.V.h }, best.m), dx = (R.x + R.w / 2 - S.view.x - S.view.w / 2) / S.view.w, dy = (R.y + R.h / 2 - S.view.y - S.view.h / 2) / S.view.h;
-    if (Math.abs(dx) > 0.18 && Math.abs(dx) >= Math.abs(dy)) back = dx < 0 ? 'left' : 'right'; else if (Math.abs(dy) > 0.18) back = dy < 0 ? 'up' : 'down';
-    if (back) t = { left: '← Nicer back to the left', right: 'Nicer back to the right →', up: '↑ Nicer a bit higher', down: '↓ Nicer a bit lower' }[back];
+    if (Math.abs(dx) > 0.18 && Math.abs(dx) >= Math.abs(dy)) return dx < 0 ? '← Nicer back to the left' : 'Nicer back to the right →'; if (Math.abs(dy) > 0.18) return dy < 0 ? '↑ Nicer a bit higher' : '↓ Nicer a bit lower';
   }
-  el.style.setProperty('--p', p); el.classList.toggle('ok', p >= 78); el.classList.toggle('back', !!back);
-  const q = el.querySelector('b'); if (q.textContent !== String(p)) q.textContent = p; if (el.lastChild.textContent !== t) el.lastChild.textContent = t;
+  return viewNow > 0.78 ? 'Beautiful, take it' : '';
 }
-$('#viewMeter').addEventListener('pointerdown', e => e.stopPropagation());
 let angleWas = '', angleHits = 0;
-function drawAngle() {
-  const el = $('#angle'), mr = S.live.on && !S.pose && !S.sug && !S.people && S.mirror && performance.now() - S.mirror.at < 3000 && (S.comp ? S.comp === 'symmetry' : ruleNow() === 'symmetry') ? S.mirror : null;
-  if (mr && mr.q > 0.24) { // line up the mirror line with the middle
-    const d = mr.x - 0.5, lvl = tilt == null || Math.abs(tilt) < 1.5, t = Math.abs(d) > 0.025 ? (d < 0 ? '← A little to the left, to be right in the middle' : 'A little to the right, to be right in the middle →') : lvl ? 'Right in the middle, take it' : 'In the middle, now hold it level';
-    setShown(el, true); el.classList.toggle('ok', Math.abs(d) <= 0.025 && lvl); if (el.lastChild.textContent !== t) el.lastChild.textContent = t; angleWas = ''; return;
-  }
+function mirrorTip() { // line up the mirror line with the middle
+  const mr = S.comp === 'symmetry' && S.mirror && performance.now() - S.mirror.at < 3000 ? S.mirror : null; if (!mr || mr.q < 0.24) return null;
+  const d = mr.x - 0.5, lvl = tilt == null || Math.abs(tilt) < 1.5, ok = Math.abs(d) <= 0.025 && lvl;
+  return { ok, text: Math.abs(d) > 0.025 ? (d < 0 ? '← A little to the left' : 'A little to the right →') : lvl ? 'Right in the middle, take it' : 'In the middle, now hold it level' };
+}
+function angleTip() {
   const kind = S.pose ? (POSES.find(p => p.id === S.pose.id)?.figs.length > 1 ? 'couple' : 'solo') : S.advice ? S.advice.kind : 'view';
-  const a = (S.live.on || S.pose) && !S.sug && !S.idea ? (S.lens === 'front' ? Coach.selfieAdvice(pitch == null ? null : -pitch, S.pbox) : Coach.angleAdvice(S.scene && S.scene.id, kind, pitch, S.pbox)) : null, t = a ? a.text : '';
-  angleHits = t === angleWas ? angleHits + 1 : 0; angleWas = t;
-  if (t && angleHits < 1) return; // steady for two looks before it changes
-  setShown(el, !!a); if (!a) return;
-  el.classList.toggle('ok', !!a.ok); if (el.lastChild.textContent !== t) el.lastChild.textContent = t;
+  const a = S.lens === 'front' ? Coach.selfieAdvice(pitch == null ? null : -pitch, S.pbox) : Coach.angleAdvice(S.scene && S.scene.id, kind, pitch, S.pbox), t = a ? a.text : '';
+  angleHits = t === angleWas ? angleHits + 1 : 0; angleWas = t; if (!t || angleHits >= 1) S.angle = a; // steady for two looks before it changes
+}
+/* the line under the picture is the only place with words: the most useful one wins */
+function sayHint() {
+  if (S.looking || S.sug || S.busy || stall.on || drag) return;
+  if (S.pose) {
+    const m = S.match, good = m && m.score >= Coach.GOOD; shutter.classList.toggle('ready', !!good);
+    if (performance.now() < S.figTipTo) setHint(S.figTip, 'y');
+    else if (m) setHint(`${Math.round(m.score * 100)}% · ${m.hint}`, good ? 'g' : 'y');
+    else if (S.angle && !S.angle.ok) setHint(S.angle.text, 'y');
+    else setHint('Drag to move the figure, pinch to resize');
+    return;
+  }
+  const mt = mirrorTip(); if (mt) { setHint(mt.text, mt.ok ? 'g' : 'y'); return; }
+  if (S.tips) { const o = S.live.top, v = viewTip(); setHint(o ? placeName() + (o.kind === 'shot' || o.kind === 'detail' ? (o.name || 'a good frame') + ', tap it' : spotLabel(o).toLowerCase()) : v || 'Point the camera around', o || v ? 'y' : ''); return; }
+  setHint(DEFAULT_HINT);
 }
 function openExamples() { // the search opens in the browser only when a site is tapped
   const kind = S.pose ? (POSES.find(p => p.id === S.pose.id)?.figs.length > 1 ? 'couple' : 'solo') : S.advice ? S.advice.kind : 'solo', q = Coach.query(S.scene && S.scene.id, kind);
@@ -1204,40 +1278,15 @@ $('#poseWho').onclick = () => { // the same pose for a man or a woman; for two p
   const own = p.figs.map(f => f.g || 'm').join(''), L = p.figs.length === 1 ? [own, own === 'f' ? 'm' : 'f'] : [own, own[1] + own[0], 'ff', 'mm'].filter((v, i, l) => l.indexOf(v) === i), k = (L.indexOf(P.who || own) + 1) % L.length;
   P.who = k ? L[k] : ''; placePose(); const n = { f: 'Woman', m: 'Man' }; toast((P.who || own).split('').map(c => n[c]).join(' and '), 1200);
 };
-$('#exBtn').onclick = openExamples; $('#exPose').onclick = openExamples;
-function drawAdvice() {
-  drawView();
-  const el = $('#advice'), a = S.live.on && !S.sug && !S.pose && !S.idea ? Coach.advise(S.scene, { people: S.people, ...S.live.quality }) : null;
-  S.advice = a; liveEl.dataset.focus = a ? a.kind : ''; setShown(el, !!a); if (!a) return;
-  const what = { view: 'zoom in on the view', solo: 'take a solo photo', couple: 'take a couple photo', group: 'take a group photo' }[a.kind];
-  const t1 = S.scene ? S.scene.name : a.why, t2 = a.kind === 'view' && S.viewScore < 0.4 && performance.now() - S.viewAt < 5000 ? 'A plain view: look around' : 'Best here: ' + what;
-  if (el.dataset.t !== t1 + t2) { el.dataset.t = t1 + t2; el.querySelector('b').textContent = t1; el.querySelector('span').textContent = t2; }
-  setShown($('#ideaBtn'), !!S.scene);
-}
-function drawMatch() {
-  vf.classList.toggle('posing', !!S.pose);
-  const el = $('#match'), m = S.match; setShown(el, !!(m && S.pose)); if (!m || !S.pose) return;
-  const p = Math.round(m.score * 100);
-  el.style.setProperty('--p', p); el.classList.toggle('ok', m.score >= Coach.GOOD);
-  el.querySelector('b').textContent = p + '%'; el.querySelector('span').textContent = m.hint;
-}
-$('#advice').addEventListener('pointerdown', e => e.stopPropagation());
-$('#adviceGo').onclick = () => {
-  const a = S.advice; if (!a) return;
-  if (a.kind === 'group') { openPoses('friends'); return; }
-  if (a.kind === 'view') { const el = liveEl.querySelector('.cand.shot') || liveEl.querySelector('.cand.detail'); if (el) el.click(); else scan(); setShown($('#advice'), false); return; }
-  const el = [...liveEl.querySelectorAll('.spot')].find(s => { const c = S.live.cands.find(c => String(c.id) === s.dataset.id); return c && c.kind === a.kind; });
-  if (el) el.click();
-  else { setPose(spotPoseId(a.kind)); S.poseCtx = null; placePose(); }
-  setShown($('#advice'), false);
-};
-let ideaTurn = 0;
-$('#ideaBtn').onclick = () => { const s = S.scene; if (s) applyIdea(s.ideas[ideaTurn++ % s.ideas.length]); };
+$('#exBtn').onclick = openExamples;
+function drawAdvice() { S.advice = Coach.advise(S.scene, { people: S.people, ...S.live.quality }); }
+function drawMatch() { vf.classList.toggle('posing', !!S.pose); }
+$('#ideaBtn').onclick = () => openPoses('ideas');
 
 /* =========================================================
    Live mode: keeps scanning while you point the camera
    ========================================================= */
-const liveEl = $('#live'), liveStatus = $('#liveStatus');
+const liveEl = $('#live');
 const SPOT_POSE = { solo: 'w-hip', couple: 'c-sidebyside' };
 function lerpRect(a, b, t) { return { x: lerp(a.x, b.x, t), y: lerp(a.y, b.y, t), w: lerp(a.w, b.w, t), h: lerp(a.h, b.h, t) }; }
 function liveAnalyze() {
@@ -1287,9 +1336,10 @@ function liveAnalyze() {
       const T = S.things && performance.now() - S.thingsAt < 7000 ? S.things : [];
       if (!got && !S.people) for (const o of T) { // a real sofa, chair, bench, bed or car: the pose goes right on it
         if (o.kind === 'car' && !(S.scene && S.scene.id === 'car')) continue; // not against cars in the street
+        if (S.scene && (S.scene.id === 'stairs' || S.scene.also === 'stairs') && (o.kind === 'bench' || o.kind === 'chair')) continue; // stone steps look like a bench
         const id = thingPose(o.kind, kind); if (!id) continue;
         const U = S.thingsV, bx = objectBox(POSES.find(p => p.id === id), { x: o.x, y: o.y * U.h / U.w, w: o.w, h: o.h * U.h / U.w }, U.h / U.w); // in shares of the picture's width
-        const vis = visibleShare(bx, { x: 0, y: 0, w: 1, h: U.h / U.w }); if (vis < 0.55 || bx.h < 0.2) continue;
+        const vis = visibleShare(bx, { x: 0, y: 0, w: 1, h: U.h / U.w }); if (vis < 0.62 || bx.h < 0.2 || bx.y < -0.02) continue; // the head has to be in the picture
         const b2 = { x: U.x + o.x * U.w, y: U.y + o.y * U.h, w: o.w * U.w, h: o.h * U.h };
         got = { kind, r: shifted({ x: U.x + bx.x * U.w, y: U.y + bx.y * U.w, w: bx.w * U.w, h: bx.h * U.w }, S.thingsM, m), q: 0.95, poseId: id, thing: { kind: o.kind, box: shifted(b2, S.thingsM, m) } }; break;
       }
@@ -1371,23 +1421,15 @@ function visibleShare(R, V) {
 }
 function setShown(el, on) { if (el.hidden === on) el.hidden = !on; }
 function renderLive() {
-  const L = S.live, on = L.on && !S.sug;
-  if (on && liveEl.hidden) L.since = performance.now();
-  setShown(liveEl, on); if (!on) setShown(liveStatus, false);
-  setShown($('#liveChips'), on); setShown(hintEl, !on);
-  if (!on) return;
+  const L = S.live, on = S.tips && !S.sug && !S.looking && !S.pose; setShown(liveEl, on); L.top = null; if (!on) return;
   const V = S.view, s = S.vfW / V.w, m = motion();
   const ready = L.cands.map(c => ({ c, R: shifted(c.r, c.t0, m) }))
     .filter(o => o.c.conf >= 0.6 && visibleShare(o.R, V) > 0.7)
     .sort((a, b) => b.c.conf - a.c.conf);
-  // keep the screen calm: one of each, and never two things on top of each other
-  const pick = [];
-  const free = o => pick.every(p => iou(p.R, o.R) < (p.c.kind === 'shot' || o.c.kind === 'shot' ? 0.5 : 0.08));
-  const fk = S.advice && S.advice.kind; // what the advice asks for goes first
-  for (const k of fk === 'solo' ? ['solo', 'shot', 'detail', 'couple'] : fk === 'couple' ? ['couple', 'shot', 'detail', 'solo'] : ['shot', 'detail', 'solo', 'couple']) { const o = ready.find(o => o.c.kind === k && free(o)); if (o) pick.push(o); }
-  const shots = pick.filter(o => o.c.kind === 'shot'), details = pick.filter(o => o.c.kind === 'detail');
-  const spots = pick.filter(o => o.c.kind === 'solo' || o.c.kind === 'couple');
-  const shown = shots.concat(details, spots);
+  // keep the screen calm: one thing, and it stays until something else is clearly better
+  const fk = S.advice && S.advice.kind, want = fk === 'solo' ? ['solo', 'shot', 'couple'] : fk === 'couple' || fk === 'group' ? ['couple', 'shot', 'solo'] : ['shot', 'solo', 'couple'];
+  const now = ready.find(o => o.c.id === L.topId), top = now || want.map(k => ready.find(o => o.c.kind === k)).find(Boolean), shown = top ? [top] : [];
+  L.topId = top ? top.c.id : 0; L.top = top ? top.c : null;
   const keep = new Set();
   for (const { c, R } of shown) {
     keep.add(String(c.id));
@@ -1403,7 +1445,7 @@ function renderLive() {
       else {
         const id = c.poseId || spotPoseId(c.kind); el.dataset.pose = id;
         el.className = 'spot' + (c.prop ? ' prop' : '');
-        el.innerHTML = `<img src="${poseURL(POSES.find(p => p.id === id), c.flip, !!c.thing)}" alt=""><b>${c.thing ? THING_LABEL[c.thing.kind] : c.step ? 'Sit on the steps' : c.prop ? PROP_LABEL[c.prop] : (c.kind === 'solo' ? 'Solo spot' : 'Couple spot') + (c.rule ? ' · ' + Comp.SHORT[c.rule] : '')}</b>`;
+        el.innerHTML = `<img src="${poseURL(POSES.find(p => p.id === id), c.flip, !!c.thing)}" alt="">`;
         el.setAttribute('aria-label', c.kind === 'solo' ? 'Place one person here' : 'Place a couple here');
       }
       liveEl.appendChild(el);
@@ -1412,10 +1454,6 @@ function renderLive() {
     el.style.width = w + 'px'; el.style.height = h + 'px';
     el.style.opacity = clamp((c.conf - 0.45) / 0.45, 0.4, 1);
     if (c.kind === 'shot' || c.kind === 'detail') {
-      const t = (c.kind === 'shot' ? '✦ ' : '◎ ') + (c.name || c.kind);
-      if (el.firstChild.textContent !== t) el.firstChild.textContent = t;
-      if (c.kind === 'shot') el.firstChild.style.top = y < 58 ? Math.min(h - 30, 66 - y) + 'px' : ''; // not under the advice
-      drawLine(el.lastChild, c.kind === 'shot' ? c.line : null, w, h);
     }
     if (c.kind === 'solo' || c.kind === 'couple') {
       const pb = c.prop ? { x: 0, y: 0, w, h } : poseBoxFor(el.dataset.pose, 0, 0, w, h), img = el.firstChild;
@@ -1423,56 +1461,37 @@ function renderLive() {
     }
   }
   for (const el of [...liveEl.children]) if (!keep.has(el.dataset.id)) el.remove();
-  const nS = shots.length, nD = details.length, nP = spots.length;
-  const since = performance.now() - (L.since || 0);
-  const txt = (S.speed || 0) > 0.02 ? 'Hold still for best results' : since < 1800 ? 'Let’s find the frame…' : 'Finding your shot…';
-  const sp = liveStatus.lastChild; if (sp.textContent !== txt) sp.textContent = txt;
-  setShown(liveStatus, !pick.length);
 }
 liveEl.addEventListener('pointerdown', e => { if (e.target.closest('button')) e.stopPropagation(); });
 liveEl.addEventListener('click', e => {
-  const el = e.target.closest('button'); if (!el) return;
-  const c = S.live.cands.find(c => String(c.id) === el.dataset.id); if (!c) return;
-  const R = shifted(c.r, c.t0);
-  if (c.kind === 'shot' || c.kind === 'detail') {
-    S.sug = { list: [{ ...R, kind: c.kind, name: c.name, tip: c.tip, line: c.line, ev: c.ev }], idx: 0, total0: motion().slice() };
-    setTarget(S.sug.list[0]);
-  } else {
-    const V = S.view, s = S.vfW / V.w;
-    const pb = c.prop ? { x: (R.x - V.x) * s, y: (R.y - V.y) * s, w: R.w * s, h: R.h * s } : poseBoxFor(el.dataset.pose, (R.x - V.x) * s, (R.y - V.y) * s, R.w * s, R.h * s);
-    setPose(el.dataset.pose);
-    S.pose.flip = !!c.flip;
-    // remember the spot, so other poses can be tried in exactly the same place
-    S.poseCtx = { kind: c.kind, prop: c.prop, pa: c.pa, box: pb, flip: !!c.flip };
-    if (c.thing && !c.thing.box) S.poseCtx.thing = { kind: c.thing.kind, box: null };
-    else if (c.thing) { const b = shifted(c.thing.box, c.t0); S.poseCtx.thing = { kind: c.thing.kind, box: { x: (b.x - V.x) * s, y: (b.y - V.y) * s, w: b.w * s, h: b.h * s } }; }
-    showPoseIdeas();
-    S.pose.x = (pb.x + pb.w / 2) / S.vfW; S.pose.y = (pb.y + pb.h / 2) / S.vfH; S.pose.h = pb.h / S.vfH;
-    store.set('poseState', { x: S.pose.x, y: S.pose.y, h: S.pose.h });
-    placePose();
-    S.live.cands = S.live.cands.filter(c => c.kind === 'shot' || c.kind === 'detail');
-    if (c.thing) toast('Sit or lean like the figure. Pick another pose in the row below.', 3200);
-    else if (c.prop) toast({ wall: 'Lean the shoulder on the wall, like the figure.', ledge: 'Sit on the ledge where the figure sits.', rail: 'Lean on the rail where the hands are.' }[c.prop] + ' Pick another pose in the row below.', 3400);
-    else if (c.rule) toast(`${Comp.RULES[c.rule].name}: ${c.kind === 'solo' ? 'stand' : 'together'} ${Comp.RULES[c.rule].person}. Swipe below for other poses.`, 3400);
-    else toast(c.kind === 'solo' ? 'Stand them on the figure. Swipe the row below for other poses.' : 'Put the couple where the figures are. Tap the pose icon to change the pose.', 3200);
-  }
+  const el = e.target.closest('button'), c = el && S.live.cands.find(c => String(c.id) === el.dataset.id); if (c) showFind({ list: [c], idx: 0 });
 });
-function syncLive() {
-  const L = S.live;
-  $('#liveBtn').setAttribute('aria-pressed', L.on);
-  document.querySelectorAll('#liveChips button[data-k]').forEach(b => b.classList.toggle('on', !!L.kinds[b.dataset.k]));
-  if (!L.on) { L.cands = []; liveEl.innerHTML = ''; setHint(DEFAULT_HINT); }
+function useSpot(c) { // put the figure where it was found
+  const R = shifted(c.r, c.t0), V = S.view, s = S.vfW / V.w, id = c.poseId || spotPoseId(c.kind);
+  const pb = c.prop ? { x: (R.x - V.x) * s, y: (R.y - V.y) * s, w: R.w * s, h: R.h * s } : poseBoxFor(id, (R.x - V.x) * s, (R.y - V.y) * s, R.w * s, R.h * s);
+  setPose(id); S.pose.flip = !!c.flip;
+  // remember the spot, so other poses can be tried in exactly the same place
+  S.poseCtx = { kind: c.kind, prop: c.prop, pa: c.pa, box: pb, flip: !!c.flip };
+  if (c.thing && !c.thing.box) S.poseCtx.thing = { kind: c.thing.kind, box: null };
+  else if (c.thing) { const b = shifted(c.thing.box, c.t0); S.poseCtx.thing = { kind: c.thing.kind, box: { x: (b.x - V.x) * s, y: (b.y - V.y) * s, w: b.w * s, h: b.h * s } }; }
+  S.pose.x = (pb.x + pb.w / 2) / S.vfW; S.pose.y = (pb.y + pb.h / 2) / S.vfH; S.pose.h = pb.h / S.vfH;
+  store.set('poseState', { x: S.pose.x, y: S.pose.y, h: S.pose.h }); placePose();
+  S.figTip = placeName() + (S.scene ? spotLabel(c).toLowerCase() : spotLabel(c)); S.figTipTo = performance.now() + 4500;
 }
-$('#liveBtn').onclick = () => {
-  S.live.on = !S.live.on; store.set('live', S.live.on); syncLive(); drawAdvice();
-  toast(S.live.on ? 'Live: just point the camera' : 'Live off. Tap ✦ to scan', 1600);
-};
-$('#liveChips').onclick = e => {
-  if (e.target.closest('#styleRule, #spotsBtn')) return;
-  const b = e.target.closest('button'); if (!b) return;
-  const k = b.dataset.k; S.live.kinds[k] = !S.live.kinds[k]; store.set('liveKinds', S.live.kinds);
-  S.live.cands = S.live.cands.filter(c => S.live.kinds[c.kind]); syncLive();
-};
+function syncLive() {
+  $('#liveBtn').setAttribute('aria-pressed', S.tips); if (!S.live.on) { S.live.cands = []; liveEl.innerHTML = ''; }
+}
+$('#liveBtn').onclick = () => { S.tips = !S.tips; store.set('tips', S.tips); if (!S.looking) S.live.on = S.tips; syncLive(); };
+/* who should be in the photo */
+const WHO = [['auto', 'Who: auto'], ['solo', 'One person'], ['couple', 'Two people'], ['view', 'Nobody']]; S.whoPick = store.get('whoPick', 'auto');
+function syncWho() { const w = S.whoPick, b = $('#whoBtn'); Object.assign(S.live.kinds, { shot: true, detail: true, solo: w === 'auto' || w === 'solo', couple: w === 'auto' || w === 'couple' }); b.querySelector('span').textContent = (WHO.find(x => x[0] === w) || WHO[0])[1]; b.classList.toggle('on', w !== 'auto'); S.live.cands = []; }
+$('#whoBtn').onclick = () => { S.whoPick = WHO[(WHO.findIndex(x => x[0] === S.whoPick) + 1) % WHO.length][0]; store.set('whoPick', S.whoPick); syncWho(); };
+syncWho();
+/* everything else behind one button */
+const panel = $('#panel'), showPanel = on => { panel.hidden = !on; $('#moreBtn').setAttribute('aria-expanded', on); };
+$('#moreBtn').onclick = () => showPanel(panel.hidden);
+panel.addEventListener('click', e => { const b = e.target.closest('button'); if (!b ? e.target === panel : !['whoBtn', 'styleRule', 'gridBtn', 'liveBtn'].includes(b.id)) showPanel(false); });
+vf.addEventListener('pointerdown', () => { if (!$('#ctl').hidden) { $('#ctl').hidden = true; requestAnimationFrame(layout); } });
 
 /* ---------- exposure and colour styles
    The browser can rarely set the camera's real exposure, so these are applied to the picture: shown live
@@ -1598,7 +1617,7 @@ function setPose(id) {
   if (p.shot) { const q = p.shot, r = ratio(), f = Math.max(1, r / q.aspect); Object.assign(S.pose, { h: q.h * f, x: 0.5 + (q.x - q.aspect / 2) * f / r, y: 0.5 + (q.y - 0.5) * f }); } // as big and in the same place as in the photo it came from
   store.set('pose', id);
   poseLayer.innerHTML = `<img src="${poseURL(p, false, !!(p.on && ['mirror', 'pool', 'poolin', 'poolview'].includes(p.on[0])))}" alt="" draggable="false">`;
-  poseLayer.hidden = false; $('#poseBar').hidden = false; $('#poseBtn').classList.add('on');
+  poseLayer.hidden = false; $('#poseBar').hidden = false; $('#poseBtn').classList.add('on'); scanBtn.classList.add('x'); S.match = null; S.angle = null; S.figTipTo = 0;
   $('#poseOpacity').value = S.pose.op;
   placePose();
   requestAnimationFrame(layout);
@@ -1644,22 +1663,22 @@ function showPoseIdeas() {
   if (list.length < 2) { el.hidden = true; return; }
   el.innerHTML = `<span>${ctx.thing ? { stool: 'Stool poses', brick: 'Wall poses', sill: 'Window poses', sofa: 'Sofa poses', chair: 'Chair poses', bench: 'Bench poses', bed: 'Bed poses', car: 'Car poses', bike: 'Bike poses', scooter: 'Scooter poses' }[ctx.thing.kind] : ctx.prop ? { wall: 'Wall poses', ledge: 'Ledge poses', rail: 'Rail poses' }[ctx.prop] : ctx.kind === 'couple' ? 'Couple poses' : 'Poses'}</span>` +
     list.map(p => `<button data-pose="${p.id}" class="${p.id === S.pose.id ? 'on' : ''}" aria-label="${p.name}"><img src="${poseURL(p)}" alt="" draggable="false"></button>`).join('') +
-    `<button class="x" aria-label="Hide pose ideas">✕</button>`;
+    `<button class="x" aria-label="All poses">All</button>`;
   el.hidden = false;
 }
 $('#poseIdeas').addEventListener('pointerdown', e => e.stopPropagation());
 $('#poseIdeas').addEventListener('click', e => {
   const b = e.target.closest('button'); if (!b) return;
-  if (b.classList.contains('x')) { $('#poseIdeas').hidden = true; return; }
+  if (b.classList.contains('x')) { $('#poseIdeas').hidden = true; openPoses(); return; }
   refitPose(b.dataset.pose);
   toast(POSES.find(p => p.id === b.dataset.pose).name, 1200);
 });
 
-function clearPose() {
+function clearPose(keep) { // keep: remember it as your last pick
   S.poseCtx = null; $('#poseIdeas').hidden = true;
-  S.pose = null; S.match = null; vf.classList.remove('posing'); $('#match').hidden = true; poseLayer.hidden = true; poseLayer.innerHTML = '';
+  S.pose = null; S.match = null; vf.classList.remove('posing'); shutter.classList.remove('ready'); if (!S.sug) { scanBtn.classList.remove('x'); $('#nextIdea').hidden = true; } S.find = null; poseLayer.hidden = true; poseLayer.innerHTML = '';
   $('#poseBar').hidden = true; $('#poseBtn').classList.remove('on');
-  store.set('pose', null);
+  if (!keep) store.set('pose', null);
   requestAnimationFrame(layout);
 }
 function placePose() {
@@ -1834,12 +1853,9 @@ async function applyIdea(id) {
 }
 $('#ideaTip').addEventListener('pointerdown', e => e.stopPropagation());
 $('#ideaTip button').onclick = endIdea;
-$('#poseBtn').onclick = () => openPoses();
-$('#poseOpen').onclick = () => openPoses();
-$('#poseClear').onclick = clearPose;
+$('#poseBtn').onclick = () => { if (!S.pose || !S.poseCtx || ideasForSpot(S.poseCtx).length < 2) openPoses(); else if ($('#poseIdeas').hidden) showPoseIdeas(); else $('#poseIdeas').hidden = true; };
 $('#poseFlip').onclick = () => { if (S.pose) { S.pose.flip = !S.pose.flip; placePose(); } };
 $('#poseOpacity').addEventListener('input', e => { if (S.pose) { S.pose.op = +e.target.value; placePose(); store.set('poseOp', S.pose.op); } });
-if (store.get('pose', null)) setPose(store.get('pose', null));
 
 /* ---------- capture */
 let capturing = false;
@@ -1950,10 +1966,12 @@ function sharpen(c, amt) {
 
 shutter.onclick = async () => {
   if (!S.vw || capturing) return;
+  if (stall.on || noPicture() === 'black') { toast('No picture from the camera yet'); return; }
   capturing = true;
   const t = TIMERS[S.timerIdx];
   for (let i = t; i > 0; i--) { $('#count').textContent = i; await sleep(1000); }
   $('#count').textContent = '';
+  if (noPicture() === 'black') { capturing = false; toast('The camera paused, so no photo was taken'); return; }
   const f = $('#flash'); f.classList.remove('go'); void f.offsetWidth; f.classList.add('go');
   const V = clampRect(S.view);
   const zoomLbl = fmtZoom(shownZoom()), infoName = S.aligned && S.info ? S.info.name : '';

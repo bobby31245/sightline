@@ -173,8 +173,6 @@ input[type=range]::-moz-range-thumb { width: 26px; height: 26px; border-radius: 
 #level::before, #level::after { content: ""; position: absolute; top: -1px; height: 2px; width: calc(50% - 16px); background: var(--y); border-radius: 1px; box-shadow: 0 0 4px rgba(0,0,0,.4); }
 #level::before { left: 0; } #level::after { right: 0; }
 #level.ok::before, #level.ok::after { background: var(--g); }
-#readyChip { position: absolute; top: 12px; left: 50%; transform: translateX(-50%); background: rgba(28,28,30,.85); padding: 6px 12px; border-radius: 14px; font-size: 13px; font-weight: 600; white-space: nowrap; pointer-events: none; animation: fade .3s; }
-#readyChip b { color: var(--g); }
 
 /* ---------- live mode */
 #liveBtn { gap: 7px; color: var(--mute); }
@@ -191,17 +189,11 @@ input[type=range]::-moz-range-thumb { width: 26px; height: 26px; border-radius: 
 #live .spot b { background: #fff; top: -24px; }
 #live .spot img { position: absolute; opacity: .62; pointer-events: none; filter: drop-shadow(0 2px 6px rgba(0,0,0,.4)); }
 #live .spot::after { content: ""; position: absolute; left: 8%; right: 8%; bottom: -5px; height: 10px; border-radius: 50%; border: 2px solid rgba(255,255,255,.85); box-shadow: 0 0 8px rgba(0,0,0,.4); }
-#liveStatus { position: absolute; top: 10px; left: 10px; display: flex; align-items: center; gap: 7px; background: rgba(0,0,0,.5); padding: 5px 11px; border-radius: 13px; font-size: 12px; font-weight: 600; pointer-events: none; }
-#liveStatus i { width: 7px; height: 7px; border-radius: 50%; background: var(--g); animation: pulse 1.4s ease-in-out infinite; }
-#liveChips { display: flex; gap: 6px; }
-#liveChips button { height: 32px; padding: 0 11px; border-radius: 16px; font-size: 13px; font-weight: 600; background: var(--card); color: var(--mute); }
-#liveChips button.on { background: rgba(255,214,10,.16); color: var(--y); }
 
 /* ---------- poses */
 #poseLayer { position: absolute; left: 0; top: 0; pointer-events: none; transition: opacity .2s; filter: drop-shadow(0 2px 6px rgba(0,0,0,.35)); }
 #poseLayer img { width: 100%; height: 100%; display: block; -webkit-user-drag: none; }
 #poseBar { flex: none; display: flex; align-items: center; gap: 6px; padding: 0 10px; height: 48px; color: #d1d1d6; }
-#poseBar .eye { width: 20px; height: 20px; flex: none; opacity: .8; }
 #poseBar input { flex: 1; }
 #poseOpen { color: var(--y); }
 #poseBtn.on { color: var(--y); }
@@ -222,23 +214,8 @@ input[type=range]::-moz-range-thumb { width: 26px; height: 26px; border-radius: 
 .fav.on i { color: #e5484d; }
 .poseCard.idea small { line-height: 1.35; padding-top: 3px; }
 .poseCard.idea img { border-radius: 16px 16px 0 0; margin-bottom: 9px; }
-#advice { position: absolute; left: 50%; top: 10px; transform: translateX(-50%); z-index: 2; display: flex; align-items: stretch; width: max-content; max-width: calc(100% - 20px); border-radius: 16px; background: rgba(12,13,17,.86); overflow: hidden; }
-#adviceGo { min-height: 44px; padding: 5px 6px 5px 16px; text-align: left; line-height: 1.25; }
-#adviceGo b { display: block; font-size: 12px; font-weight: 600; color: #aeaeb2; }
-#adviceGo span { font-size: 14px; font-weight: 600; color: #fff; }
-#ideaBtn, #exBtn { width: 44px; display: grid; place-items: center; color: var(--y); }
-#ideaBtn svg, #exBtn svg { width: 22px; height: 22px; }
-#exBtn { color: #d1d1d6; }
-#angle { position: absolute; left: 50%; top: 62px; transform: translateX(-50%); z-index: 2; display: flex; align-items: center; gap: 7px; width: max-content; max-width: calc(100% - 24px); padding: 6px 13px 6px 9px; border-radius: 16px; background: rgba(16,17,20,.72); font-size: 13px; line-height: 1.3; color: #ffe58a; pointer-events: none; }
-#angle svg { width: 18px; height: 18px; flex: none; }
-#angle.ok { color: #9be8b1; }
 #sheetCard .linkBtn { display: block; padding: 14px 18px; margin: 0 0 8px; border-radius: 14px; background: var(--card2); color: #fff; font-weight: 600; text-decoration: none; }
-#match { position: absolute; left: 10px; top: 10px; z-index: 2; display: flex; align-items: center; gap: 8px; padding: 7px 14px 7px 8px; border-radius: 20px; background: rgba(16,17,20,.82); font-size: 13px; }
-#match i { width: 22px; height: 22px; border-radius: 50%; background: conic-gradient(var(--y) calc(var(--p) * 1%), rgba(255,255,255,.2) 0); -webkit-mask: radial-gradient(circle, transparent 6.5px, #000 7px); mask: radial-gradient(circle, transparent 6.5px, #000 7px); }
-#match b { font-variant-numeric: tabular-nums; }
-#match.ok i { background: var(--g); }
-#match span { color: #d1d1d6; }
-#ideaTip:not([hidden]) ~ #advice, #ideaTip { z-index: 3; }
+#ideaTip { z-index: 3; }
 #ideaTip { position: absolute; left: 8px; right: 8px; top: 8px; z-index: 3; display: flex; align-items: flex-start; gap: 6px; padding: 9px 4px 9px 13px; border-radius: 14px; background: rgba(20,20,22,.8); }
 #ideaTip p { margin: 0; flex: 1; font-size: 13px; line-height: 1.35; color: #e5e5ea; }
 #ideaTip b { display: block; color: var(--y); }
@@ -331,30 +308,19 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--y); outline-off
 .sheetCard .btn[data-ok]:not(.danger), #exCopy { background: var(--y); color: #111; }
 #sheetCard .linkBtn { width: 100%; max-width: 340px; margin: 0; text-align: center; }
 @media (prefers-reduced-motion: reduce) { button, .pill { transition: none; } button:active { transform: none; } }
-#vf.posing #live .cand { visibility: hidden; } /* one thing at a time: a pose on screen hides the crop ideas */
 #poseCopy { background: var(--card2); }
 /* gallery: the newest shot large, the rest beside and below it */
 #galGrid { gap: 8px; padding: 6px 14px 24px; }
 #galGrid button { border-radius: 12px; background-color: var(--card); box-shadow: inset 0 0 0 1px rgba(255,255,255,.05); }
 #galGrid button:first-child { grid-column: span 2; grid-row: span 2; border-radius: 16px; }
 #galCount { margin-left: 8px; }
-/* the picture follows the advice: with a view, people spots shrink to their label; with a person, small details step back */
-#live[data-focus="view"] .spot img, #live[data-focus="view"] .spot::after { opacity: 0 !important; }
-#live[data-focus="view"] .spot b { background: rgba(255,255,255,.78); }
-#live[data-focus="solo"] .cand.detail, #live[data-focus="couple"] .cand.detail, #live[data-focus="group"] .cand.detail { visibility: hidden; }
 #live .spot img { transition: opacity .25s; }
 .seatRow { display: flex; gap: 6px; width: 100%; overflow-x: auto; padding: 2px 0; scrollbar-width: none; } .seatRow::-webkit-scrollbar { display: none; }
 .seatRow button { flex: none; min-height: 40px; padding: 0 14px; border-radius: 12px; background: var(--card2); color: #d1d1d6; font-size: 14px; font-weight: 600; } .seatRow button.on { background: #fff; color: #111; }
-#viewMeter { position: absolute; left: 10px; bottom: 62px; z-index: 2; display: flex; align-items: center; gap: 8px; padding: 5px 13px 5px 5px; border-radius: 22px; background: rgba(12,13,17,.8); font-size: 13px; font-weight: 600; max-width: calc(100% - 20px); }
-#viewMeter i { width: 34px; height: 34px; border-radius: 50%; display: grid; place-items: center; font-style: normal; background: radial-gradient(circle, #14161b 12px, transparent 12.5px), conic-gradient(var(--y) calc(var(--p) * 1%), rgba(255,255,255,.18) 0); transition: background .3s; }
-#viewMeter b { font-size: 12px; font-variant-numeric: tabular-nums; }
-#viewMeter.ok i { background: radial-gradient(circle, #14161b 12px, transparent 12.5px), conic-gradient(var(--g) calc(var(--p) * 1%), rgba(255,255,255,.18) 0); }
-#viewMeter.ok span { color: #9be8b1; } #viewMeter.back span { color: var(--y); }
 #compGuide { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 1; opacity: .75; }
 #compGuide path, #compGuide rect { fill: none; stroke: #fff; stroke-width: 1.4; stroke-dasharray: 7 6; vector-effect: non-scaling-stroke; opacity: .7; filter: drop-shadow(0 0 1px rgba(0,0,0,.7)); }
 #compGuide circle { fill: var(--y); opacity: .9; }
 #styleRule { white-space: nowrap; }
-#liveChips { max-width: 100%; overflow-x: auto; scrollbar-width: none; padding: 0 10px; } #liveChips::-webkit-scrollbar { display: none; } #liveChips button { flex: none; }
 .hugRow { display: flex; gap: 6px; width: 100%; overflow-x: auto; scrollbar-width: none; } .hugRow button { flex: none; width: 62px; border-radius: 12px; background: #eceae7; overflow: hidden; } .sheetCard .hugRow img { width: 100%; max-width: none; max-height: none; border-radius: 0; display: block; }
 .spotList { width: 100%; max-height: 52vh; overflow-y: auto; display: grid; gap: 10px; text-align: left; }
 .spotCard { display: grid; grid-template-columns: 112px 1fr; gap: 12px; padding: 8px; border-radius: 16px; background: var(--card2); }
@@ -365,3 +331,20 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--y); outline-off
 #aheadName:empty { display: none; }
 .spotCard em { display: block; margin: -4px 0 8px; font-style: normal; font-size: 12px; color: var(--y); }
 .spotName { display: flex; gap: 8px; width: 100%; } .spotName input { flex: 1; min-width: 0; padding: 12px 14px; border-radius: 14px; border: 0; background: var(--card2); color: #fff; font-size: 16px; } .sheetCard .spotName .btn { flex: none; width: auto; padding: 0 18px; }
+
+/* a calm viewfinder: only the picture, the grid and the zoom; one line of text below, everything else behind ••• */
+.hintRow { height: 40px; } #hint { flex: 0 1 auto; } #nextIdea { background: rgba(255,207,63,.14); color: var(--y); }
+#boxLabel, #live b { display: none; }
+#gridLines { opacity: .55; }
+#level { width: 34%; } #level.ok { opacity: .7; }
+.toolRow { height: 44px; padding: 0 14px; gap: 34px; } .toolRow:has(#poseBar:not([hidden])) { gap: 4px; } .toolRow #poseBar { flex: 1; height: 44px; padding: 0 0 0 8px; } #timerLbl:empty { display: none; }
+#moreBtn[aria-expanded="true"] { color: var(--y); }
+#panel { position: fixed; inset: 0; z-index: 20; display: flex; align-items: flex-end; justify-content: center; animation: fade .15s; }
+.panelCard { width: calc(100% - 20px); max-width: 420px; margin-bottom: calc(14px + env(safe-area-inset-bottom)); padding: 20px 10px; border-radius: 28px; background: rgba(28,30,36,.94); -webkit-backdrop-filter: blur(22px); backdrop-filter: blur(22px); display: grid; grid-template-columns: repeat(3, 1fr); gap: 18px 6px; animation: up .22s cubic-bezier(.2,.9,.3,1); box-shadow: 0 12px 50px rgba(0,0,0,.5); }
+.panelCard button { display: flex; flex-direction: column; align-items: center; gap: 7px; font-size: 12px; font-weight: 500; color: #d1d1d6; }
+.panelCard i { width: 54px; height: 54px; border-radius: 50%; display: grid; place-items: center; background: rgba(255,255,255,.09); color: #fff; }
+.panelCard svg { width: 24px; height: 24px; } .panelCard em { font-style: normal; color: var(--y); margin-left: 4px; }
+.panelCard button.on i, .panelCard button[aria-pressed="true"] i { background: rgba(255,207,63,.18); color: var(--y); }
+#stall { position: absolute; inset: 0; z-index: 12; width: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; background: #0c0d11; color: #fff; }
+#stall span { font-size: 14px; color: var(--mute); } #stall .spinner { margin-bottom: 6px; } #stall.stuck .spinner { display: none; } #stall.stuck span { color: var(--y); }
+@media (display-mode: standalone) { .screen, #sheet, #panel, #viewer { height: 100vh; bottom: auto; } } /* as a home-screen app iOS leaves out the status bar's height at the bottom */

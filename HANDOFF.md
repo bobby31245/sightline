@@ -8,7 +8,7 @@ Read it fully before changing anything. The owner speaks Dutch and English; answ
 A Home Screen web app (PWA) for iPhone, hosted on GitHub Pages. It was inspired by screen recordings of a
 third-party camera app the owner sent. It must stay an original app: don't copy that app's name, branding or look.
 
-- You point the camera. **Live mode** marks good shots, details worth zooming in on, and spots for a solo or couple photo.
+- The viewfinder is calm on purpose (the owner's wish, 21 December 2026, after a screen recording: everything at once was too chaotic). You tap ✦, `look()` runs the live analysis for about 3 seconds without showing it, then `showFind()` shows one idea at a time. `sayHint()` writes the only line of text. Other tools sit in `#panel` behind •••. Don't add overlays on the picture.
 - **✦ scan** suggests a composition box; the app guides you to zoom and aim, locks on, and you shoot.
 - An **editor** has looks, adjustments, effects, frames (including a white *Caption* frame) and crop ideas.
 - A **pose library** shows 3D-looking mannequins (SVG) you can lay over the viewfinder.
@@ -70,7 +70,7 @@ Pose extras: `seat: [x0, x1, y]`, `wall: x` (wall on the left), `rail: [y, inFro
    - Use a 390 × 844 mobile viewport.
 3. Check for console errors in each flow:
    - start → camera → scan → lock → editor (looks, adjust, frames, crop) → save → poses → gallery
-   - live mode: tap a spot, then pick from the pose row
+   - ✦: one idea, *Next*, ✕; the pose icon opens the row with other poses for that spot
 4. Nothing has been tested on a real iPhone yet. Safari's support for zoom and lens control in `getUserMedia` is limited and differs by iOS version; all of that code detects what's available and falls back.
 
 ### How good the recognition is (measured December 2026)
@@ -183,6 +183,10 @@ Be gentle with those sites: look at a handful of pages, don't mass-scrape, and n
 4. Write the result as `window.SIGHTLINE_PHOTO_POSES = {...}` into `poses-photo.js` (drop the `src` field), bump `sw.js`, and test.
 
 Last run: about 850 pose photos and 380 scenery photos. About 220 pose photos were usable. Only 6 couple photos showed both bodies clearly, so couples are the weak spot.
+
+### The camera going black on the iPhone
+
+In the owner's recording the picture went black twice while the tips stayed: iOS had interrupted the camera, once without coming back. `noPicture()` checks twice a second (track muted or ended, video paused or frozen, exactly black) and restarts the camera, four tries, then a tap. Tested by feeding black frames in headless Chrome, not on an iPhone. The cause isn't proven; running AI all the time next to a 12-megapixel stream is the likely one, so now it only runs after a tap, with a pose on screen or with Live tips on.
 
 ## Open ideas and known weak spots
 
