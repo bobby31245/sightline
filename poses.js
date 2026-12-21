@@ -161,9 +161,13 @@ function figure(f, uid, acc) {
   else {
     const nose = v3(v3(headC, face, R(B.head[0] * (1 + 0.14 * hs)) * 0.98), headUp, -R(0.7));
     // a fringe: the part of the hair cap that shows above the forehead
-    const cid = uid + 'c' + (gN++), fr = v3(v3(headC, headUp, R(5.7)), face, -R(1.6 + 2.6 * hs));
+    const cid = uid + 'c' + (gN++), front = Math.max(0, face0[2]), part = (fem ? 0.3 : -0.35) * front; // where the hair parts, as a share of the head's width
+    const at2 = (u, v) => { const q = [Math.cos(ang * Math.PI / 180), Math.sin(ang * Math.PI / 180)]; return [headC[0] + q[0] * u * hw - q[1] * v * hh, headC[1] + q[1] * u * hw + q[0] * v * hh]; }; // u to the picture-right, v down
+    const shift = face0[0] * 0.55, low = fem ? 0.12 : -0.3, P2 = q => `${f1(q[0])} ${f1(q[1])}`;
+    const pt = at2(part - shift * 0.2, -0.66), l1 = at2(-1.15 - shift * 0.5, low - (shift < 0 ? 0.35 * -shift : 0)), r1 = at2(1.15 - shift * 0.5, low - (shift > 0 ? 0.35 * shift : 0));
+    const lock = `M${P2(l1)} Q${P2(at2(-0.62 - shift * 0.6, -0.42))} ${P2(pt)} Q${P2(at2(0.62 - shift * 0.6, -0.42))} ${P2(r1)} L${P2(at2(1.4, -1.5))} L${P2(at2(-1.4, -1.5))} Z`;
     defs.push(`<clipPath id="${cid}"><path d="${egg(headC, hw * 1.03, hh * 1.03, -ang)}"/></clipPath>`);
-    hd = tail + cap + head + `<g clip-path="url(#${cid})">${E(fr, hw * 1.12, hh * 0.62, hfill)}</g>` + E(nose, R(1), R(1.45), shade(col.fill, 1.03), shade(col.line, 1.05));
+    hd = tail + cap + head + `<g clip-path="url(#${cid})"><path d="${lock}" fill="${hfill}" stroke="${hl}" stroke-width="${sw}"/></g>` + E(nose, R(1), R(1.45), shade(col.fill, 1.03), shade(col.line, 1.05));
   }
   parts.push([R(face0[2] < -0.25 ? 2 : 1), hd, 1]);
   parts.sort((a, b) => a[0] - b[0]);
