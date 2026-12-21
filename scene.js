@@ -54,6 +54,51 @@ function withExtra(base, ext) {
   return base.map(b => ({ id: b.id, p: b.p * (1 - k) })).concat(X.map(id => ({ id, p: k && id === top.id ? k : 0 }))).sort((a, b) => b.p - a.p);
 }
 /** Where is this, and who is in it: { places: [{ id, p }…], who: [{ id: 'none' | 'solo' | 'couple' | 'group', p }…] or null }. */
+/**
+ * Cuts a piece of furniture (or a car, a bike) out of a picture, without the people on it. Loaded only when needed.
+ * kind: 'sofa', 'chair', …; box: where it is ({ x, y, w, h } in shares of the picture), if known.
+ * Returns { href, x, y, w, h } (a small transparent picture and its place, in shares) or null when it isn't clean enough.
+ */
+const VOC = { sofa: [18], chair: [9, 18], stool: [9], bench: [9, 18], bed: [18], car: [7], bike: [2], scooter: [14] };
+let loadingC, cutter, labeler;
+const loadCut = () => loadingC || (loadingC = Promise.all([
+  make('InteractiveSegmenter', 'magic_touch.tflite', { outputConfidenceMasks: true, outputCategoryMask: false, runningMode: undefined }).then(c => cutter = c),
+  make('ImageSegmenter', 'deeplab_v3.tflite', { outputCategoryMask: true, outputConfidenceMasks: false }).then(c => labeler = c)]));
+async function cutout(img, kind, box) {
+  await loadCut();
+  const W0 = img.naturalWidth || img.width, H0 = img.naturalHeight || img.height, k = 512 / Math.max(W0, H0), W = Math.round(W0 * k), H = Math.round(H0 * k), c = document.createElement('canvas'); c.width = W; c.height = H;
+  const g = c.getContext('2d', { willReadFrequently: true }); g.imageSmoothingQuality = 'high'; g.drawImage(img, 0, 0, W, H);
+  const seg = labeler.segment(c), cm = seg.categoryMask, lab = cm.getAsUint8Array().slice(), lw = cm.width, lh = cm.height; seg.close && seg.close();
+  const at = (x, y) => lab[Math.min(lh - 1, y * lh / H | 0) * lw + Math.min(lw - 1, x * lw / W | 0)], want = VOC[kind] || [9, 18], n = 24;
+  // a point well inside the thing and not on a person: vote over a coarse grid
+  let best = null;
+  for (let j = 1; j < n; j++) for (let i = 1; i < n; i++) {
+    const x = i / n * W, y = j / n * H; if (at(x, y) === 15) continue;
+    let v = 0; for (let b = -2; b <= 2; b++) for (let a = -2; a <= 2; a++) { const q = at(Math.max(0, Math.min(W - 1, x + a * W / 50)), Math.max(0, Math.min(H - 1, y + b * H / 50))); v += want.includes(q) ? 1 : q === 15 ? -0.5 : 0; }
+    if (box) { const u = (x / W - box.x) / box.w, w = (y / H - box.y) / box.h; if (u < 0 || u > 1 || w < 0 || w > 1) continue; v += 8 * Math.exp(-((u - 0.5) ** 2 + (w - 0.6) ** 2) * 6); }
+    if (!best || v > best.v) best = { v, x, y };
+  }
+  if (!best || best.v < (box ? 4 : 10)) return null;
+  const r = cutter.segment(c, { keypoint: { x: best.x / W, y: best.y / H } }), m = r.confidenceMasks[0], conf = m.getAsFloat32Array().slice(), mw = m.width, mh = m.height; r.close && r.close();
+  // stay clear of people (their outline leaves shreds), and, with somebody on it, close to what is surely the thing itself
+  const spread = (ids, r) => { const I = new Uint32Array((lw + 1) * (lh + 1)); for (let y = 0; y < lh; y++) { let q = 0; for (let x = 0; x < lw; x++) { q += ids.includes(lab[y * lw + x]) ? 1 : 0; I[(y + 1) * (lw + 1) + x + 1] = I[y * (lw + 1) + x + 1] + q; } } return (x, y) => { const a = Math.max(0, (x * lw / W | 0) - r), b = Math.min(lw, (x * lw / W | 0) + r + 1), c2 = Math.max(0, (y * lh / H | 0) - r), e = Math.min(lh, (y * lh / H | 0) + r + 1); return I[e * (lw + 1) + b] - I[c2 * (lw + 1) + b] - I[e * (lw + 1) + a] + I[c2 * (lw + 1) + a] > 0; }; };
+  const body = lab.reduce((n, v) => n + (v === 15), 0) / lab.length, sureN = lab.reduce((n, v) => n + want.includes(v), 0) / lab.length, busy = body > 0.06, nearBody = spread([15], 8), nearIt = busy && sureN > 0.015 ? spread(want, 9) : () => true;
+  const D = g.getImageData(0, 0, W, H), d = D.data; let x0 = W, x1 = 0, y0 = H, y1 = 0, area = 0;
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+    let a = conf[(y * mh / H | 0) * mw + (x * mw / W | 0)]; if (box && (x / W < box.x - 0.03 || x / W > box.x + box.w + 0.03 || y / H < box.y - 0.04 || y / H > box.y + box.h + 0.04)) a = 0;
+    if (a > 0.2 && (nearBody(x, y) || !nearIt(x, y))) a = 0;
+    d[(y * W + x) * 4 + 3] = (a < 0.35 ? 0 : a > 0.65 ? 1 : (a - 0.35) / 0.3) * 255;
+  }
+  // keep the pieces that matter: anything smaller than a tenth of the biggest one goes
+  const id = new Int32Array(W * H), sizes = [0], st = []; let n2 = 0;
+  for (let i = 0; i < W * H; i++) { if (id[i] || d[i * 4 + 3] < 100) continue; id[i] = ++n2; sizes[n2] = 0; st.push(i); while (st.length) { const q = st.pop(), x = q % W; sizes[n2]++; for (const r2 of [x ? q - 1 : -1, x < W - 1 ? q + 1 : -1, q - W, q + W]) if (r2 >= 0 && r2 < W * H && !id[r2] && d[r2 * 4 + 3] >= 100) { id[r2] = n2; st.push(r2); } } }
+  const big = Math.max(...sizes);
+  for (let i = 0; i < W * H; i++) { if (!d[i * 4 + 3]) continue; if (!id[i] || sizes[id[i]] < big * 0.1) { d[i * 4 + 3] = 0; continue; } const x = i % W, y = i / W | 0; area++; if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
+  const sh = area / (W * H); if (sh < (busy ? 0.07 : 0.015) || sh > 0.72 || x1 - x0 < W * 0.08 || (busy && area < (x1 - x0) * (y1 - y0) * 0.22)) return null;
+  g.putImageData(D, 0, 0); const q = Math.min(1, 340 / Math.max(x1 - x0, y1 - y0)), o = document.createElement('canvas'); o.width = Math.max(8, Math.round((x1 - x0) * q)); o.height = Math.max(8, Math.round((y1 - y0) * q));
+  const og = o.getContext('2d'); og.imageSmoothingQuality = 'high'; og.drawImage(c, x0, y0, x1 - x0, y1 - y0, 0, 0, o.width, o.height);
+  return { href: o.toDataURL('image/webp', 0.82), x: x0 / W, y: y0 / H, w: (x1 - x0) / W, h: (y1 - y0) / H, share: sh };
+}
 /** What the people in a photo sit on, best guess first: [{ id: 'sofa' | 'chair' | 'floor' | 'none' | …, p }…], and how many there are. found: from photoPeople. */
 async function seatOf(img, found) {
   loadPlace(); for (let i = 0; i < 60 && clipState === 'loading'; i++) await sleep(200);
@@ -61,10 +106,10 @@ async function seatOf(img, found) {
   const W = img.naturalWidth || img.width, H = img.naturalHeight || img.height, L = found.flatMap(f => f.lm).filter(p => (p.visibility ?? 1) > 0.3), xs = L.map(p => p.x * W), ys = L.map(p => p.y * H);
   const cx = (Math.min(...xs) + Math.max(...xs)) / 2, cy = (Math.min(...ys) + Math.max(...ys)) / 2, side = Math.min(Math.max(W, H), Math.max(Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys)) * 1.35);
   const x = Math.max(0, Math.min(W - Math.min(side, W), cx - side / 2)), y = Math.max(0, Math.min(H - Math.min(side, H), cy - side / 2)), v = await clipEmbed(img, x, y, Math.min(side, W), Math.min(side, H));
-  return { seat: classify(v, window.SIGHTLINE_SEAT_MODEL), who: classify(v, window.SIGHTLINE_WHO_MODEL) };
+  return { seat: classify(v, window.SIGHTLINE_SEAT_MODEL), who: classify(v, window.SIGHTLINE_WHO_MODEL), view: classify(v, window.SIGHTLINE_VIEW_MODEL), angle: classify(await clipEmbed(img), window.SIGHTLINE_ANGLE_MODEL) };
 }
 async function place(src) {
-  if (clipState === 'ready' && window.SIGHTLINE_PLACE_MODEL) { const v = await clipEmbed(src); return { places: withExtra(classify(v, window.SIGHTLINE_PLACE_MODEL), classify(v, window.SIGHTLINE_EXTRA_MODEL)), who: classify(v, window.SIGHTLINE_WHO_MODEL) }; }
+  if (clipState === 'ready' && window.SIGHTLINE_PLACE_MODEL) { const v = await clipEmbed(src); return { places: withExtra(classify(v, window.SIGHTLINE_PLACE_MODEL), classify(v, window.SIGHTLINE_EXTRA_MODEL)), who: classify(v, window.SIGHTLINE_WHO_MODEL), seat: classify(v, window.SIGHTLINE_SEAT_MODEL) }; }
   return { places: clipState === 'failed' && embedder ? classify(embed(src)) : [], who: null };
 }
 /** How much this part of a picture looks like a photo framed on purpose. Only for comparing crops of the same scene. */
@@ -101,10 +146,10 @@ function people(src, deep = true) {
   if (found && deep) { found = found.filter(l => personP(src, l) > 0.5); if (found.length === 1 && facesAt(src, found[0]) > 1) found.count = 2; }
   return found; // count: 2 when a second face shows somebody whose body wasn't found (a tight hug)
 }
-/** Furniture and cars in view, best first: [{ kind: 'sofa' | 'chair' | 'bench' | 'bed' | 'car', p, x, y, w, h }] as shares of the picture. */
-const THINGS = { couch: 'sofa', chair: 'chair', bench: 'bench', bed: 'bed', car: 'car' };
+/** Furniture and cars in view, best first: [{ kind: 'sofa' | 'chair' | 'bench' | 'bed' | 'car' | 'bike' | 'scooter', p, x, y, w, h }] as shares of the picture. */
+const THINGS = { couch: 'sofa', chair: 'chair', bench: 'bench', bed: 'bed', car: 'car', bicycle: 'bike', motorcycle: 'scooter', 'cell phone': 'phone' };
 let loadingO;
-const loadObjects = () => loadingO || (loadingO = make('ObjectDetector', 'efficientdet_lite0_int8.tflite', { scoreThreshold: 0.45, maxResults: 12 }).then(d => finder = d));
+const loadObjects = () => loadingO || (loadingO = make('ObjectDetector', 'efficientdet_lite0_int8.tflite', { scoreThreshold: 0.35, maxResults: 14 }).then(d => finder = d));
 function objects(src) {
   if (!finder) return null;
   const W = src.naturalWidth || src.width, H = src.naturalHeight || src.height;
@@ -150,5 +195,5 @@ function photoPeople(img, max = 3) {
   out.sort((a, b) => tall(b) - tall(a));
   return out.filter(o => tall(o) > tall(out[0]) * 0.5).slice(0, max);
 }
-window.SightlineScene = { seatOf, loadObjects, objects, get canFind() { return !!finder; }, loadPlace, place, clipEmbed, get placeState() { return clipState; }, framing, get canFrame() { return !!embedder && !!window.SIGHTLINE_CROP_MODEL; }, photoPeople, loadFace, facesAt, bodies, bodyCrop, loadScene, loadPose, embed, classify, people, get ready() { return !!embedder; }, get poseReady() { return !!poser; } };
+window.SightlineScene = { cutout, seatOf, loadObjects, objects, get canFind() { return !!finder; }, loadPlace, place, clipEmbed, get placeState() { return clipState; }, framing, get canFrame() { return !!embedder && !!window.SIGHTLINE_CROP_MODEL; }, photoPeople, loadFace, facesAt, bodies, bodyCrop, loadScene, loadPose, embed, classify, people, get ready() { return !!embedder; }, get poseReady() { return !!poser; } };
 })();
