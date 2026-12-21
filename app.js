@@ -560,7 +560,7 @@ function detailsFrom(M, r, n = 2, sizes = [0.14, 0.18, 0.23, 0.29, 0.36]) {
  * a calm background behind body and head, standing on a third of the frame,
  * near the bottom, without covering the most eye-catching part of the view.
  */
-function findSpot(M, kind) {
+function findSpot(M, kind, must = false, centre = false) { // must: the best there is, even if it's busy; centre: symmetric places (doorway, alley)
   const { w, h, IE, IF, meanE, meanF } = M;
   const asp = kind === 'solo' ? 0.36 : 0.74;
   let best = null;
@@ -578,14 +578,14 @@ function findSpot(M, kind) {
         const clean = Math.exp(-0.9 * Math.max(0, eUp - 0.35)) * Math.exp(-0.7 * Math.max(0, eHead - 0.3));
         const cover = 1 - 0.45 * clamp(fIn - 1.1, 0, 1);
         const cx = (x + sw / 2) / w;
-        const place = Math.max(1 - Math.min(Math.abs(cx - 1 / 3), Math.abs(cx - 2 / 3)) / 0.2, 0.75 * (1 - Math.abs(cx - 0.5) / 0.15), 0.2);
+        const place = centre ? Math.max(0.1, 1 - Math.abs(cx - 0.5) / 0.22) : Math.max(1 - Math.min(Math.abs(cx - 1 / 3), Math.abs(cx - 2 / 3)) / 0.2, 0.75 * (1 - Math.abs(cx - 0.5) / 0.15), 0.2);
         const ground = 1 - 0.3 * Math.abs(yb / h - 0.95) / 0.12;
         const score = clean * cover * (0.55 + 0.45 * place) * ground * (0.85 + 0.15 * hf);
         if (!best || score > best.score) best = { x, y, w: sw, h: sh, score };
       }
     }
   }
-  return best && best.score > 0.22 ? best : null;
+  return best && (must || best.score > 0.22) ? best : null;
 }
 /* ---------- things to lean on or sit on
    Long straight edges are where people lean and sit: a wall's edge or a pillar (vertical, reaching
@@ -813,7 +813,7 @@ function describe(M, b, kind) {
     const noun = lineType === 'diagonal' ? 'diagonal edge' : lineType === 'horizon' ? 'horizon' : lineType === 'vertical' ? 'tall lines' : sky ? 'sky' : green ? 'greenery' : 'best frame';
     const own = place && window.SightlineCoach.SHOT[place];
     if (own) { const how = own[1]; return { name: (glints ? 'golden ' : adj === 'golden' || adj === 'moody' ? adj + ' ' : '') + own[0], tip: glints ? 'Zoom in close; a little darker keeps the glow' : how, line, ev: glints ? -0.7 : golden ? -0.3 : 0 }; }
-    name = glints ? 'golden glints' : (adj ? adj + ' ' : '') + noun;
+    name = glints ? 'golden glints' : noun === 'best frame' ? noun : (adj ? adj + ' ' : '') + noun;
   }
   const light = golden ? 'beautiful light' : lit ? 'nice light on it' : moody ? 'low light' : null;
   const how = kind === 'detail' ? (windowed ? 'frame it with the opening' : 'fill the frame with it')
@@ -1039,7 +1039,8 @@ function aiStep(now) {
       S.people = ls.count || ls.length;
       if (ls.length) { // head to feet of everyone in view
         const top = Math.min(...ls.map(l => l[0].y - 0.9 * Math.abs(l[11].y - l[0].y))), bot = Math.max(...ls.map(l => Math.max(l[27].y, l[28].y))), feet = ls.every(l => Math.max(l[27].visibility ?? 1, l[28].visibility ?? 1) > 0.5 && Math.max(l[27].y, l[28].y) < 0.985);
-        S.pbox = { top, bottom: bot, h: Math.min(1, bot) - Math.max(0, top), feet };
+        const cxs = ls.map(l => (l[11].x + l[12].x + l[23].x + l[24].x) / 4);
+        S.pbox = { cx: cxs.reduce((p, q) => p + q) / cxs.length, n: ls.length, at: now, top, bottom: bot, h: Math.min(1, bot) - Math.max(0, top), feet };
       } else S.pbox = null;
       const P = S.pose && POSES.find(p => p.id === S.pose.id), m = P && ls.length ? Coach.match(poseLimbs(P, S.pose.flip), ls, ratio()) : null;
       S.match = m ? { score: S.match ? lerp(S.match.score, m.score, 0.5) : m.score, hint: m.hint } : null;
@@ -1137,12 +1138,18 @@ function liveAnalyze() {
     for (const kind of ['solo', 'couple']) {
       if (!L.kinds[kind]) continue;
       let got = null;
-      for (const pr of props) { // scenery first: something to lean on or sit on
+      const B = S.pbox; // people already in view: put the figure on them, at their size
+      if (B && !B.feet && S.people === (kind === 'solo' ? 1 : 2) && performance.now() - B.at < 4000) continue; // get them in the frame first
+      if (B && S.people === (kind === 'solo' ? 1 : 2) && B.n === S.people && B.feet && B.h > 0.22 && performance.now() - B.at < 4000) {
+        const hh = B.h * V.h, ww = hh * (kind === 'solo' ? 0.36 : 0.74);
+        got = { kind, r: { x: V.x + B.cx * V.w - ww / 2, y: V.y + Math.max(0, B.top) * V.h, w: ww, h: hh }, q: 0.9, poseId: spotPoseId(kind) };
+      }
+      if (!got) for (const pr of props) { // scenery first: something to lean on or sit on
         if (pr === used || (S.scene && !S.scene.props.includes(pr.type))) continue; // no ledges in the waves, no walls in the sky
         const id = propPoseId(pr.type, kind), bx = placeOnProp(M, pr, id, props.horizon);
-        if (bx) { got = { kind, r: toS(bx), poseId: id, flip: bx.flip, prop: pr.type, pa: { pr, w: M.w, h: M.h, hz: props.horizon, bx } }; used = pr; break; }
+        if (bx && visibleShare(bx, { x: 0, y: 0, w: M.w, h: M.h }) > 0.8) { got = { kind, r: toS(bx), poseId: id, flip: bx.flip, prop: pr.type, pa: { pr, w: M.w, h: M.h, hz: props.horizon, bx } }; used = pr; break; }
       }
-      if (!got) { const b = findSpot(M, kind); if (b) got = { kind, r: toS(b), q: clamp(b.score / 0.7, 0, 1), poseId: S.scene ? spotPoseId(kind) : undefined }; }
+      if (!got) { const b = findSpot(M, kind, !!S.advice && S.advice.kind === kind, !!S.scene && ['door', 'alley'].includes(S.scene.id)); if (b) got = { kind, r: toS(b), q: clamp(b.score / 0.7, 0, 1), poseId: S.scene ? spotPoseId(kind) : undefined }; }
       if (got) found.push(got);
     }
   }
@@ -1203,7 +1210,8 @@ function renderLive() {
   // keep the screen calm: one of each, and never two things on top of each other
   const pick = [];
   const free = o => pick.every(p => iou(p.R, o.R) < (p.c.kind === 'shot' || o.c.kind === 'shot' ? 0.5 : 0.08));
-  for (const k of ['detail', 'shot', 'solo', 'couple']) { const o = ready.find(o => o.c.kind === k && free(o)); if (o) pick.push(o); }
+  const fk = S.advice && S.advice.kind; // what the advice asks for goes first
+  for (const k of fk === 'solo' ? ['solo', 'shot', 'detail', 'couple'] : fk === 'couple' ? ['couple', 'shot', 'detail', 'solo'] : ['shot', 'detail', 'solo', 'couple']) { const o = ready.find(o => o.c.kind === k && free(o)); if (o) pick.push(o); }
   const shots = pick.filter(o => o.c.kind === 'shot'), details = pick.filter(o => o.c.kind === 'detail');
   const spots = pick.filter(o => o.c.kind === 'solo' || o.c.kind === 'couple');
   const shown = shots.concat(details, spots);
@@ -1862,7 +1870,8 @@ function glowBuffer(img) {
   const c = mkCanvas(w, h); ctx2d(c).putImageData(img, 0, 0);
   const sw = Math.max(4, Math.round(w / 14)), sh = Math.max(4, Math.round(h / 14));
   const s = mkCanvas(sw, sh), sx = ctx2d(s); sx.imageSmoothingQuality = 'high'; sx.drawImage(c, 0, 0, sw, sh);
-  const s2 = mkCanvas(sw, sh), sx2 = ctx2d(s2); sx2.filter = 'blur(2px)'; sx2.drawImage(s, 0, 0);
+  const s2 = mkCanvas(sw, sh), sx2 = ctx2d(s2); // a soft blur by drawing shifted copies: Safari before iOS 18 ignores canvas filters
+  let n = 0; for (let dy = -4; dy <= 4; dy += 2) for (let dx = -4; dx <= 4; dx += 2) if (dx * dx + dy * dy <= 20) { sx2.globalAlpha = 1 / ++n; sx2.drawImage(s, dx * 0.8, dy * 0.8); }
   const x = ctx2d(c, true); x.imageSmoothingQuality = 'high'; x.clearRect(0, 0, w, h); x.drawImage(s2, 0, 0, w, h);
   const out = x.getImageData(0, 0, w, h);
   freeCanvas(c); freeCanvas(s); freeCanvas(s2);
