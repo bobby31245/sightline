@@ -23,7 +23,7 @@ function views(im, aug) { // the centre 3:4 part, plus shifted, mirrored, bright
   return res;
 }
 const SC = 12;
-function train(X, Y, { ep = 16, lr = 0.02, wd = 0.0015 } = {}) { // softmax layer on normalised embeddings, Adam
+function train(X, Y, { ep = 16, lr = 0.02, wd = 0.0015 } = {}) { // Y: class number, or a list of classes that are all right // softmax layer on normalised embeddings, Adam
   const D = X[0].length, C = CL.length, n = C * (D + 1), P = new Float64Array(n), m = new Float64Array(n), v = new Float64Array(n), G = new Float64Array(n), idx = X.map((_, i) => i), z = new Float64Array(C); let t = 0;
   for (let e = 0; e < ep; e++) {
     for (let i = idx.length - 1; i > 0; i--) { const j = Math.floor(rnd() * (i + 1)); [idx[i], idx[j]] = [idx[j], idx[i]]; }
@@ -34,7 +34,7 @@ function train(X, Y, { ep = 16, lr = 0.02, wd = 0.0015 } = {}) { // softmax laye
         const x = X[k]; let mx = -1e9, tt = 0;
         for (let c = 0; c < C; c++) { const o = c * (D + 1); let u = P[o + D]; for (let i = 0; i < D; i++) u += P[o + i] * x[i]; z[c] = u * SC; mx = Math.max(mx, z[c]); }
         for (let c = 0; c < C; c++) tt += z[c] = Math.exp(z[c] - mx);
-        for (let c = 0; c < C; c++) { const g = (z[c] / tt - (c === Y[k] ? 0.93 : 0.07 / (C - 1))) * SC / B.length, o = c * (D + 1); for (let i = 0; i < D; i++) G[o + i] += g * x[i]; G[o + D] += g; }
+        for (let c = 0; c < C; c++) { const y = Y[k], hit = Array.isArray(y) ? (y.includes(c) ? 0.93 / y.length : 0.07 / (C - y.length)) : c === y ? 0.93 : 0.07 / (C - 1), g = (z[c] / tt - hit) * SC / B.length, o = c * (D + 1); for (let i = 0; i < D; i++) G[o + i] += g * x[i]; G[o + D] += g; }
       }
       t++; for (let i = 0; i < n; i++) { const g = G[i] + wd * P[i]; m[i] = 0.9 * m[i] + 0.1 * g; v[i] = 0.999 * v[i] + 0.001 * g * g; P[i] -= rate * m[i] / (1 - 0.9 ** t) / (Math.sqrt(v[i] / (1 - 0.999 ** t)) + 1e-8); }
     }
@@ -47,9 +47,9 @@ const BOTH = { sea: ['sunset_0', 'sunset_1', 'sunset_2', 'sunset_3', 'sunset_4',
 (async () => {
   // Step 1, ?embed=k&of=n: embed a share of the photos and save them (emb_k.bin, emb_k.json). Step 2, ?cached=n: train.
   const t0 = performance.now(), names = await json('train.json'), fin = await json('final.json');
-  const big = q.has('big'), DIM = big ? 1280 : 1024, PRE = (big ? 'embL_' : 'emb_') + (q.has('commons') ? 'c' : ''); // ?commons=1: the freely licensed photos (ctrain/, ctest/)
+  const big = q.has('big'), DIM = big ? 1280 : 1024, PRE = (big ? 'embL_' : 'emb_') + (q.has('commons') ? 'c' : ''); // ?commons=1: the freely licensed photos (dtrain/, dtest/, with hand labels in labels_*.txt)
   if (q.has('embed')) {
-    const k = +q.get('embed'), n = +q.get('of'), all = (q.has('commons') ? (await json('ctrain/list.json')).map(x => ['train', 'ctrain/' + x]).concat((await json('ctest/list.json')).map(x => ['ctest', 'ctest/' + x])) : names.map(x => ['train', 'train/' + x]).concat(CL.flatMap(c => [...Array(10).keys()].map(i => ['dev', `${c}_${i}.jpg`])), fin.map(x => ['final', 'final/' + x]))).filter((_, i) => i % n === k);
+    const k = +q.get('embed'), n = +q.get('of'), all = (q.has('commons') ? (await json('dtrain/list.json')).map(x => ['train', 'dtrain/' + x]).concat((await json('dtest/list.json')).map(x => ['ctest', 'dtest/' + x])) : names.map(x => ['train', 'train/' + x]).concat(CL.flatMap(c => [...Array(10).keys()].map(i => ['dev', `${c}_${i}.jpg`])), fin.map(x => ['final', 'final/' + x]))).filter((_, i) => i % n === k);
     if (big) { // try another embedder: ?big=1, served next to the photos
       const v = await import('/vendor/vision_bundle.mjs'), f = await v.FilesetResolver.forVisionTasks('/vendor/wasm'), e = await v.ImageEmbedder.createFromOptions(f, { baseOptions: { modelAssetPath: HOST + 'big/mobilenet_v3_large.tflite', delegate: 'CPU' }, runningMode: 'IMAGE', l2Normalize: true });
       embed = c => e.embed(c).embeddings[0].floatEmbedding;
@@ -61,7 +61,7 @@ const BOTH = { sea: ['sunset_0', 'sunset_1', 'sunset_2', 'sunset_3', 'sunset_4',
   const tr = [], te = [], fs = [], ct = [], B0 = big ? 'embL_' : 'emb_', parts = [...Array(+q.get('cached')).keys()].map(k => B0 + k).concat([...Array(+(q.get('plus') || 0)).keys()].map(k => B0 + 'c' + k)); // &plus=n: also the commons parts
   for (const part of parts) {
     const meta = await json(part + '.json'), F = new Float32Array(await again(async () => (await fetch(HOST + part + '.bin')).arrayBuffer())); let o = 0;
-    for (const [set, u, n] of meta) { const nm = u.split('/').pop().replace('.jpg', ''), v = []; for (let i = 0; i < n; i++, o += DIM) v.push(F.subarray(o, o + DIM)); ({ train: tr, dev: te, final: fs, ctest: ct })[set].push({ c: u.startsWith('ctrain') ? 1 : 0, n: nm, y: CL.indexOf(nm.split('_')[0]), g: +nm.split('_')[1], v }); }
+    for (const [set, u, n] of meta) { const nm = u.split('/').pop().replace('.jpg', ''), v = []; for (let i = 0; i < n; i++, o += DIM) v.push(F.subarray(o, o + DIM)); ({ train: tr, dev: te, final: fs, ctest: ct })[set].push({ c: u.startsWith('dtrain') ? 1 : 0, n: nm, y: CL.indexOf(nm.split('_')[0]), g: +nm.split('_')[1], v }); }
   }
   log(`${tr.length} of ${names.length} train, ${te.length} dev, ${fs.length} of ${fin.length} final`);
   const evalSet = (M, S) => { let a1 = 0, a2 = 0, conf = 0, ok = 0; const bad = [], hard = [], per = CL.map(() => [0, 0]);
@@ -79,9 +79,20 @@ const BOTH = { sea: ['sunset_0', 'sunset_1', 'sunset_2', 'sunset_3', 'sunset_4',
   const [X, Y] = flat(tr.filter(o => !o.bad)), M = train(X, Y, { ep: 14 }), r = evalSet(M, te);
   const rep = (t, r) => { show(t, r); log(CL.map((c, i) => `${c} ${r.per[i][0]}/${r.per[i][1]}`).join(', ')); log(r.bad.join(' ')); };
   rep('development test', r);
-  if (ct.length) { // the same without the commons photos in training, to see what they add
-    const [X0, Y0] = flat(tr.filter(o => !o.bad && !o.c)), M0 = train(X0, Y0, { ep: 14 });
-    log(`${tr.filter(o => o.c).length} commons photos in training`); rep('commons test, trained WITHOUT commons', evalSet(M0, ct)); rep('commons test, trained WITH commons', evalSet(M, ct));
+  if (ct.length) { // everyday photos with hand labels: more than one place can be right
+    const read = async f => (await (await fetch(HOST + f)).text()).trim().split('|').map(l => l.split(' ').slice(1).map(c => CL.indexOf(c))), Lr = await read('labels_train.txt'), Lt = await read('labels_test.txt');
+    const order = async f => (await json(f + '/list.json')).map(n => n.replace('.jpg', '')), oR = await order('dtrain'), oT = await order('dtest');
+    const ev = tr.filter(o => o.c).map(o => ({ ...o, L: Lr[oR.indexOf(o.n)] })).filter(o => o.L[0] >= 0), et = ct.map(o => ({ ...o, L: Lt[oT.indexOf(o.n)] })).filter(o => o.L[0] >= 0), pin = tr.filter(o => !o.bad && !o.c);
+    const hit = (M, S) => { let a = 0, b = 0, n = 0, m = 0; for (const o of S) { const r = classify(o.v[0], M), id = r.map(x => CL.indexOf(x.id)); const ok = o.L.includes(id[0]); a += ok; b += ok || o.L.includes(id[1]); if (r[0].p >= 0.42) { n++; m += ok; } } return `${(100 * a / S.length).toFixed(1)}% right, ${(100 * b / S.length).toFixed(1)}% in two, when sure (${(100 * n / S.length).toFixed(0)}%) ${(100 * m / n).toFixed(1)}%`; };
+    const fit = (E, w) => { const X = pin.flatMap(o => o.v), Y = pin.flatMap(o => o.v.map(() => o.y)); for (let i = 0; i < w; i++) for (const o of E) for (const v of o.v) { X.push(v); Y.push(o.L); } return train(X, Y, { ep: 12 }); };
+    log(`everyday photos: ${ev.length} train, ${et.length} test`);
+    const W = +(q.get('w') || 0);
+    if (!W) for (const w of [0, 1, 4, 12]) { // choose the weight without the test photos
+      let S = []; if (w) for (let g = 0; g < 3; g++) { const M = fit(ev.filter((_, i) => i % 3 !== g), w); S.push([M, ev.filter((_, i) => i % 3 === g)]); } else S = [[fit([], 0), ev]];
+      let a = 0, n = 0, pr = 0; const bad = []; for (const [M, E] of S) for (const o of E) { const r = classify(o.v[0], M); n++; pr += r.filter(x => o.L.includes(CL.indexOf(x.id))).reduce((t, x) => t + x.p, 0); if (o.L.includes(CL.indexOf(r[0].id))) a++; else bad.push(o.n + '>' + r[0].id); }
+      log(`weight ${w}: everyday (left out) ${(100 * a / n).toFixed(1)}%, chance given to right answers ${(100 * pr / n).toFixed(1)}%, development ${(100 * evalSet(S[0][0], te).a1).toFixed(1)}% | ${bad.sort().join(' ')}`);
+    } else { const M2 = fit(ev, W); log('EVERYDAY TEST: ' + hit(M2, et)); log('before: ' + hit(fit([], 0), et)); rep('development', evalSet(M2, te)); rep('final', evalSet(M2, fs)); await post('scene-model.js', '/* Trained by tools/scene_train.html. Generated, do not edit by hand. */\nwindow.SIGHTLINE_SCENE_MODEL = ' + JSON.stringify(M2) + ';\n'); }
+    await post('train.txt', out.join('\n')); return;
   }
   if (q.get('final')) {
     rep('FINAL test, never used for choices', evalSet(M, fs));

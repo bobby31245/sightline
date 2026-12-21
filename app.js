@@ -1034,7 +1034,7 @@ function aiStep(now) {
   if (AI.poseReady && now - poseLast > (S.pose ? (two ? 900 : 420) : 1300)) { // people
     poseLast = now;
     try {
-            // the thorough look (is it really a person, are there two?) costs more: with a solo pose only now and then
+      // the thorough look (is it really a person, are there two?) costs more: with a solo pose only now and then
       const ls = AI.people(aiFrame(), !S.pose || two || lookTurn++ % 6 === 0) || [];
       S.people = ls.count || ls.length;
       if (ls.length) { // head to feet of everyone in view
@@ -1136,7 +1136,7 @@ function liveAnalyze() {
     const props = (L.kinds.solo || L.kinds.couple) ? findProps(M) : [];
     let used = null;
     for (const kind of ['solo', 'couple']) {
-      if (!L.kinds[kind]) continue;
+      if (!L.kinds[kind] || S.people > 2 || (S.people === 2 && kind === 'solo') || (S.people === 1 && kind === 'couple')) continue; // fits who is there
       let got = null;
       const B = S.pbox; // people already in view: put the figure on them, at their size
       if (B && !B.feet && S.people === (kind === 'solo' ? 1 : 2) && performance.now() - B.at < 4000) continue; // get them in the frame first
