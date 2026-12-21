@@ -706,6 +706,28 @@ const POSES = [
   { id: 'c6-pool', name: 'Feet in the water together', tags: ['couples', 'pool', 'sitting', 'style'], on: ['pool', -4, 0, 100], figs: [
     { g: 'm', x: 36, y: 97, s: 1, yaw: 16, bend: -8, head: [26, 0, 4], al: [30, -160, 16, 180], ar: [40, 100, 30, 90], ll: [80, -14, 10, 0], lr: [80, 14, 10, 0] },
     { g: 'f', x: 62, y: 97, s: 1, yaw: -14, bend: 2, lean: -5, head: [-20, -6, -10], al: [30, -20, 50, 20], ar: [30, 150, 16, 180], ll: [78, -10, 20, 0], lr: [82, 12, 12, 0] }] },
+  { id: 'w7-reach', name: 'Crouch, hand to the camera', tags: ['women', 'floor', 'sitting', 'style'], figs: [{ g: 'f', x: 48, y: 108, s: 1.2, yaw: 14, bend: 22, head: [-10, -8, 8], al: [44, -40, 60, 40], ar: [52, -14, 66, -16], ll: [98, -34, 10, 186], lr: [102, 36, 12, 174] }] },
+  { id: 'm7-sole', name: 'Low angle, foot to the camera', tags: ['men', 'standing', 'fun', 'style'], figs: [{ g: 'm', x: 46, y: 80, s: 1, yaw: 12, bend: -14, head: [-6, 14, -4], al: [48, -80, 70, -60], ar: [56, 84, 60, 100], ll: [6, 180, 8, 180], lr: [68, 14, 52, 16] }] },
+  { id: 'w7-stoolwide', name: 'Wide on the stool, hands between', tags: ['women', 'chair', 'sitting', 'style'], on: ['stool', 39, 61, 100], figs: [{ g: 'f', x: 50, y: 97, s: 1.08, yaw: 0, bend: 12, head: [-14, -4, 6], al: [24, -10, 34, 64], ar: [24, 10, 34, -64], ll: [76, -44, 6, -30], lr: [76, 44, 6, 30] }] },
+  { id: 'm7-chairtilt', name: 'Tip the chair back, legs long', tags: ['men', 'chair', 'sitting', 'side', 'style'], on: ['chair', 26, 54, 102, 'l'], figs: [{ g: 'm', x: 40, y: 99, s: 1.04, yaw: 74, bend: -26, head: [-20, 20, 0], al: [30, 180, 18, 180], ar: [40, 10, 80, -20], ll: [72, 0, 60, 0], lr: [76, 8, 66, 6] }] },
+  { id: 'm7-armsover', name: 'Hold the wrist over the head', tags: ['men', 'standing', 'style'], figs: [{ g: 'm', x: 50, y: 83, s: .96, yaw: 10, hip: 4, sh: -4, head: [14, 6, -6], al: [160, -84, 122, 86], ar: [160, 84, 128, -86], ll: [5, -40, 3, 180], lr: [14, 30, 14, 170] }] },
+  { id: 'm7-walthink', name: 'Lean, ankles crossed, hand at the chin', tags: ['men', 'standing', 'side', 'style'], wall: 22, figs: [{ g: 'm', x: 32, y: 82, yaw: 40, lean: -7, head: [10, 10, 0], al: [28, -20, 86, 60], ar: [36, 10, 146, -50], ll: [12, 60, 8, 60], lr: [20, 30, 12, -60] }] },
+  { id: 'w7-armframe', name: 'Arms around the head', tags: ['women', 'half', 'style'], frame: 1, figs: [{ g: 'f', x: 50, y: 142, s: 2.5, yaw: -6, head: [4, 2, -10], al: [140, -86, 130, 88], ar: [136, 84, 132, -86], ll: [4, 0, 2, 0], lr: [4, 0, 2, 0] }] },
+  { id: 'c7-hair', name: 'Doing her hair', tags: ['couples', 'sitting', 'side', 'fun', 'style'], on: ['stool', 54, 74, 100], figs: [
+    { g: 'm', x: 36, y: 81, yaw: 76, bend: 8, head: [0, 20, 0], al: [58, 6, 72, 10], ar: [54, -4, 78, -8], ll: [6, 180, 4, 180], lr: [12, 0, 6, 0] },
+    { g: 'f', x: 64, y: 97, s: 1, yaw: 80, bend: 2, head: [-10, 4, 0], al: [30, 0, 60, 20], ar: [34, 10, 62, -10], ll: [80, 0, 8, 0], lr: [84, 6, 18, 0] }] },
+  { id: 'c7-chest', name: 'Hand on his chest, lean in', tags: ['couples', 'standing', 'style'], figs: [
+    { g: 'm', x: 40, y: 81, yaw: 16, head: [26, 10, 8], al: [22, -96, 40, 50], ar: [40, 104, 56, 70], ll: [8, -60, 4, 0], lr: [8, 50, 4, 0] },
+    { g: 'f', x: 58, y: 83, yaw: -44, lean: -7, head: [-10, -8, -8], al: [52, 0, 98, 20], ar: [14, 70, 20, 0], ll: [6, 0, 4, 0], lr: [20, 50, 6, -60] }] },
+  { id: 'c7-floor', name: 'Floor, knees up, heads together', tags: ['couples', 'floor', 'sitting', 'fun', 'style'], figs: [
+    { g: 'f', x: 37, y: 121, s: 1.05, yaw: 20, lean: 7, head: [4, 0, 16], al: [44, -10, 70, 30], ar: [40, 40, 66, 20], ll: [122, -16, 28, 0], lr: [96, 30, 78, -60] },
+    { g: 'm', x: 63, y: 121, s: 1.05, yaw: -18, lean: -7, head: [-8, 4, -14], al: [60, -100, 40, -60], ar: [46, 20, 72, -10], ll: [94, -20, 80, 60], lr: [120, 18, 30, 0] }] },
+  { id: 'c7-chinontop', name: 'Chin on her head, look away', tags: ['couples', 'standing', 'view', 'style'], figs: [
+    { g: 'm', x: 51, y: 81, z: -12, yaw: -14, head: [-34, 4, 0], al: [40, -50, 78, 62], ar: [40, 56, 80, -62], ll: [8, -60, 4, 0], lr: [8, 60, 4, 0] },
+    { g: 'f', x: 47, y: 85, s: .94, z: 4, yaw: -8, bend: -4, head: [-30, 4, -10], al: [30, -20, 88, 60], ar: [30, 24, 92, -56], ll: [5, -30, 3, 180], lr: [12, 30, 14, 170] }] },
+  { id: 'c7-liftup', name: 'Lift by the waist', tags: ['couples', 'move', 'side', 'fun', 'view'], figs: [
+    { g: 'm', x: 40, y: 86, s: .92, yaw: 82, bend: -4, head: [0, -22, 0], al: [96, 6, 112, 4], ar: [92, -4, 116, -4], ll: [10, 180, 4, 180], lr: [14, 0, 6, 0] },
+    { g: 'f', x: 62, y: 53, s: .88, yaw: -80, bend: 16, head: [0, 24, 0], al: [56, 8, 60, 0], ar: [52, -8, 64, 0], ll: [18, 180, 50, 180], lr: [10, 180, 78, 180] }] },
   { id: 'c3-backs', name: 'Back to back, side on', tags: ['couples', 'standing', 'side'], figs: [
     { g: 'f', x: 42, y: 83, s: .94, yaw: -88, bend: -3, head: [0, -10, 0], al: [8, 180, 14, 0], ar: [8, 180, 14, 0], ll: [8, 0, 2, 180], lr: [3, 180, 5, 180] },
     { g: 'm', x: 56, y: 81, s: .97, yaw: 88, bend: -3, head: [0, -4, 0], al: [8, 180, 22, 0], ar: [10, 170, 24, 0], ll: [3, 180, 5, 180], lr: [10, 0, 2, 180] }] },

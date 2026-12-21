@@ -4,7 +4,7 @@ A camera web app for iPhone that finds the photo hiding in a scene, with poses t
 
 - **Live mode** (on by default): just point the camera. Sightline keeps scanning and marks ✦ shots (good compositions), ◎ details (one subject that stands out against a calm background, the "what I see → what I take" style), and solo and couple spots (where people would look best, shown as a ghost mannequin). Tap any of them to lock on or to drop the pose there. Toggle each kind with the chips under the viewfinder.
 - **Find a shot**: tap ✦ and Sightline scans the view, draws a yellow frame around the best composition, and keeps it locked to the scene as you move. Drag the corner to resize it, then zoom or aim at it, or tap the frame to jump straight in.
-- **Poses**: 307 mannequin poses, seen from the front, the side and behind, for women, men, couples and friends. Pick one and a see-through figure sits over the camera. Drag to move it, pinch to resize it, and use the slider to make it more or less visible.
+- **Poses**: 319 mannequin poses, seen from the front, the side and behind, for women, men, couples and friends. Pick one and a see-through figure sits over the camera. Drag to move it, pinch to resize it, and use the slider to make it more or less visible.
 - **Edit**: looks (Cine, Honey, Clay, Coast, Dusk, Summer, Moss, Noir, Silver), adjustments, effects (grain, vignette, glow, light leak), frames, and smart crop ideas, including detail crops for photos you already took.
 - **Save** to Photos through the share sheet. Shots are also kept in the in-app gallery on your phone.
 
@@ -19,7 +19,7 @@ Open the site in Safari, tap **Share**, then **Add to Home Screen**.
 - **Knows where you are**: an on-device model recognises 21 kinds of places (such as sunset, sea, mountains, forest, stairs, doorways, streets, cafés, snow, flowers, pools and city views) and suggests poses that suit them; the pose list opens with a tab for the place you're in. It also says whether a view, a solo photo or a couple photo works best there, and counts the people in view.
 - **Finds the photo in the view**: the AI compares many crops and picks the one that looks like a finished photo, in the camera, with ✦ and in the editor. What you see follows the advice: with a view the figures step back, with a person the small details do.
 - **View meter**: a score from 0 to 100 for what you point at. Turn past something nicer and it tells you which way to go back.
-- **Composition styles**: recognises leading lines, symmetry, frames, thirds, reflections, layers and empty space, and adapts the crop, the guide lines and the spot for a person. Tap *Auto style* to pick one yourself.
+- **Composition styles**: recognises leading lines, symmetry, frames, thirds, reflections, layers and empty space, and adapts the crop, the guide lines and the spot for a person. With symmetry it finds the mirror line and tells you which way to turn until you stand right in the middle. Tap *Auto style* to pick one yourself.
 - **For anyone**: switch any pose between a man and a woman, and couples to any pair.
 - **Sees the furniture**: a sofa, chair, bench, bed, car, bike or scooter in view gets a pose that sits or leans right on it. The pose cards show your own sofa or chair, cut out of the camera picture. That stays on your phone.
 - **Half in frame and stylish**: close-ups, outfit shots without a face, stepping in from the side, lying down, window seats, mirror selfies, coffee, bags and flowers in the hand, bikes and scooters, dancing, jumping and the pool, each with its own tab.

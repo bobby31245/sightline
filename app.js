@@ -1090,7 +1090,7 @@ function aiStep(now) {
     aiLast = now; placing = true;
     const mv = motion().slice(), vw = { ...S.view };
     AI.place(aiFrame()).then(({ places: r, who, seat, beauty, rules }) => {
-      placing = false; if (rules) { const o = Object.fromEntries(rules.map(q => [q.id, q.p])); S.rules = S.rules ? Object.fromEntries(Object.keys(o).map(k => [k, lerp(S.rules[k], o[k], 0.6)])) : o; } if (beauty != null) judgeView(beauty, mv, vw); if (who) { S.who = who; S.whoAt = performance.now(); S.seat = seat; }
+      placing = false; if (rules) { const o = Object.fromEntries(rules.map(q => [q.id, q.p])); if (S.mirror) o.symmetry = Comp.symmetryP(S.mirror.q); S.rules = S.rules ? Object.fromEntries(Object.keys(o).map(k => [k, lerp(S.rules[k], o[k], 0.6)])) : o; } if (beauty != null) judgeView(beauty, mv, vw); if (who) { S.who = who; S.whoAt = performance.now(); S.seat = seat; }
       if (!r.length || !S.live.on) return;
       const o = Object.fromEntries(r.map(q => [q.id, q.p]));
       if (o.mirror && !(S.phoneAt && performance.now() - S.phoneAt < 5000)) { const m = 1 - o.mirror; for (const k in o) o[k] = k === 'mirror' ? 0 : o[k] / Math.max(m, 0.05); } // a mirror selfie shows a phone; without one it's just a room
@@ -1115,7 +1115,7 @@ function drawCompGuide(M) {
 }
 /** Crops of cv, looked at one by one by TinyCLIP: the most beautiful one that follows the wanted rule comes first. C: rects in cv pixels. */
 async function judgeCrops(cv, C) {
-  for (const c of C) { const v = await AI.clipEmbed(cv, c.cx, c.cy, c.cw, c.ch), R = AI.compose(v); c.rules = R; c.beauty = AI.beauty(v); c.rule = S.comp || (R[0].p > 0.35 ? R[0].id : ''); c.judge = c.beauty + (S.comp ? 1.3 * R.find(q => q.id === S.comp).p : 0.35 * R[0].p); }
+  for (const c of C) { const v = await AI.clipEmbed(cv, c.cx, c.cy, c.cw, c.ch), R = AI.compose(v); R.find(q => q.id === 'symmetry').p = Comp.symmetryP(Comp.mirrorAxis(Comp.lightOf(cv, c.cx, c.cy, c.cw, c.ch)).q); R.sort((p, q) => q.p - p.p); c.rules = R; c.beauty = AI.beauty(v); c.rule = S.comp || (R[0].p > 0.35 ? R[0].id : ''); c.judge = c.beauty + (S.comp ? 1.3 * R.find(q => q.id === S.comp).p : 0.35 * R[0].p); }
   return C.sort((p, q) => q.judge - p.judge);
 }
 /* the view meter: how beautiful is what you point at, and was it nicer a moment ago? */
@@ -1139,7 +1139,12 @@ function drawView() {
 $('#viewMeter').addEventListener('pointerdown', e => e.stopPropagation());
 let angleWas = '', angleHits = 0;
 function drawAngle() {
-  const el = $('#angle'), kind = S.pose ? (POSES.find(p => p.id === S.pose.id)?.figs.length > 1 ? 'couple' : 'solo') : S.advice ? S.advice.kind : 'view';
+  const el = $('#angle'), mr = S.live.on && !S.pose && !S.sug && !S.people && S.mirror && performance.now() - S.mirror.at < 3000 && (S.comp ? S.comp === 'symmetry' : ruleNow() === 'symmetry') ? S.mirror : null;
+  if (mr && mr.q > 0.24) { // line up the mirror line with the middle
+    const d = mr.x - 0.5, lvl = tilt == null || Math.abs(tilt) < 1.5, t = Math.abs(d) > 0.025 ? (d < 0 ? '← A little to the left, to be right in the middle' : 'A little to the right, to be right in the middle →') : lvl ? 'Right in the middle, take it' : 'In the middle, now hold it level';
+    setShown(el, true); el.classList.toggle('ok', Math.abs(d) <= 0.025 && lvl); if (el.lastChild.textContent !== t) el.lastChild.textContent = t; angleWas = ''; return;
+  }
+  const kind = S.pose ? (POSES.find(p => p.id === S.pose.id)?.figs.length > 1 ? 'couple' : 'solo') : S.advice ? S.advice.kind : 'view';
   const a = (S.live.on || S.pose) && !S.sug && !S.idea ? (S.lens === 'front' ? Coach.selfieAdvice(pitch == null ? null : -pitch, S.pbox) : Coach.angleAdvice(S.scene && S.scene.id, kind, pitch, S.pbox)) : null, t = a ? a.text : '';
   angleHits = t === angleWas ? angleHits + 1 : 0; angleWas = t;
   if (t && angleHits < 1) return; // steady for two looks before it changes
@@ -1203,11 +1208,18 @@ function liveAnalyze() {
   const M = analyze(grabView(V, aw, ah).data, aw, ah);
   const k = V.w / aw;
   const toS = b => ({ x: V.x + b.x * k, y: V.y + b.y * k, w: b.w * k, h: b.h * k });
+  // symmetry is measured, not guessed: the text-trained model is poor at it
+  const ax = Comp.mirrorAxis(M); S.mirror = S.mirror && performance.now() - S.mirror.at < 3000 ? { q: lerp(S.mirror.q, ax.q, 0.5), x: lerp(S.mirror.x, ax.x, 0.6), at: performance.now() } : { ...ax, at: performance.now() };
+  if (S.rules) S.rules.symmetry = Comp.symmetryP(S.mirror.q);
   const found = [], rule = ruleNow(); drawCompGuide(M);
   if (AI && AI.canFrame && (L.kinds.shot || L.kinds.detail)) { // the AI rates the proposals one per frame (see rateStep); show its latest pick
     if (!L.job && performance.now() - (L.jobAt || 0) > 1500) {
       const cv = L.jobCv || (L.jobCv = mkCanvas(420, 560)); cv.height = Math.round(420 / ratio()); ctx2d(cv).drawImage(video, V.x, V.y, V.w, V.h, 0, 0, 420, cv.height);
-      L.job = { M, m, toS, cv, C: (L.kinds.shot ? crops(M, ratio(), 10, PROPOSE) : []).concat(L.kinds.detail ? details(M, ratio(), undefined, 6) : []), i: 0 };
+      const C0 = L.kinds.shot ? crops(M, ratio(), 10, PROPOSE) : [];
+      if (C0.length && (rule === 'symmetry' || ax.q > 0.34)) for (const f of [0.96, 0.72]) { // crops right on the mirror line
+        const cw = Math.min(2 * Math.min(ax.x, 1 - ax.x) * M.w, M.w) * f, ch = cw / ratio(); if (cw < M.w * 0.42 || cw > M.w * 0.93) continue; C0.push({ x: ax.x * M.w - cw / 2, y: (M.h - ch) * 0.5, w: cw, h: ch, score: C0[0].score * 1.4 });
+      }
+      L.job = { M, m, toS, cv, C: C0.concat(L.kinds.detail ? details(M, ratio(), undefined, 6) : []), i: 0 };
     }
     if (L.best && performance.now() - L.bestAt < 6000) for (const b of L.best) if (L.kinds[b.kind]) found.push({ ...b, r: shifted(b.r, b.t0, m) });
   } else {
@@ -1243,7 +1255,7 @@ function liveAnalyze() {
       const st2 = !got && !S.people && S.scene && (S.scene.id === 'stairs' || S.scene.also === 'stairs') ? steps === undefined ? (steps = findSteps(M)) : steps : null;
       if (st2) { // sit on a real step: its height tells how big a person is there (a step shows about 13 units of the figure)
         const id = POSES.find(p => p.id === (kind === 'couple' ? 'c-steplean' : (POSES.find(q => q.id === store.get('pose', null)) || {}).figs?.[0]?.g === 'm' ? 'm-stairs' : 'w3-stairsit'))?.id, q = POSES.find(p => p.id === id);
-        if (q) { const f = q.figs.slice().sort((p1, p2) => p2.y - p1.y)[0], b = poseBounds(q), k2 = st2.d ? clamp(st2.d / 13, M.h * 0.42 / 88, M.h * 0.72 / 88) : M.h * 0.52 / 88, x = clamp(st2.x, (b.x1 - b.x0) / 2 * k2, M.w - (b.x1 - b.x0) / 2 * k2); got = { kind, r: toS({ x: x - (b.x1 - b.x0) / 2 * k2, y: st2.y + (b.y0 - f.y - 3) * k2, w: (b.x1 - b.x0) * k2, h: (b.y1 - b.y0) * k2 }), q: 0.9, poseId: id, step: true }; }
+        if (q) { const f = q.figs.slice().sort((p1, p2) => p2.y - p1.y)[0], b = poseBounds(q), k2 = st2.d ? clamp(st2.d / 13, M.h * 0.42 / 88, M.h * 0.72 / 88) : M.h * 0.52 / 88, x = clamp(rule === 'symmetry' ? S.mirror.x * M.w : st2.x, (b.x1 - b.x0) / 2 * k2, M.w - (b.x1 - b.x0) / 2 * k2); got = { kind, r: toS({ x: x - (b.x1 - b.x0) / 2 * k2, y: st2.y + (b.y0 - f.y - 3) * k2, w: (b.x1 - b.x0) * k2, h: (b.y1 - b.y0) * k2 }), q: 0.9, poseId: id, step: true }; }
       }
       if (!got) for (const pr of props) { // scenery first: something to lean on or sit on
         if (pr === used || (S.scene && !S.scene.props.includes(pr.type))) continue; // no ledges in the waves, no walls in the sky
