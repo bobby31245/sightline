@@ -167,6 +167,9 @@ const clamp01 = v => Math.max(0, Math.min(1, v));
 const negL = L => L && [-L[0], -L[1], ...L.slice(2, 5)].concat(L.length > 5 ? [-L[5]] : []);
 function mirrorPose(pose) {
   return { ...pose, wallR: pose.wall, wall: undefined,
+    steps: pose.steps && pose.steps.map(([a, b, y]) => [100 - b, 100 - a, y]),
+    door: pose.door && [100 - pose.door[1], 100 - pose.door[0], pose.door[2]],
+    bench: pose.bench && [100 - pose.bench[1], 100 - pose.bench[0], pose.bench[2]],
     seat: pose.seat && [100 - pose.seat[1], 100 - pose.seat[0], pose.seat[2]],
     figs: pose.figs.map(f => ({ ...f, x: 100 - f.x, t: -(f.t ?? 180), h: -(f.h || 0), sh: -(f.sh || 0), hip: -(f.hip || 0), turn: -(f.turn || 0),
       la: negL(f.ra), ra: negL(f.la), ll: negL(f.rl), rl: negL(f.ll), legFront: f.legFront === 'l' ? 'r' : f.legFront === 'r' ? 'l' : f.legFront })) };
@@ -191,12 +194,15 @@ function poseSVG(pose, opts = {}) {
   const wall = pose.wall != null ? `<rect x="-3" y="4" width="${pose.wall + 3}" height="133" rx="2" ${prop}/>`
     : pose.wallR != null ? `<rect x="${100 - pose.wallR}" y="4" width="${pose.wallR + 3}" height="133" rx="2" ${prop}/>` : '';
   const rail = pose.rail ? `<rect x="-3" y="${pose.rail[0] - 1.6}" width="106" height="3.2" rx="1.6" ${prop}/>` : '';
+  const steps = (pose.steps || []).map(([a, b, y]) => `<rect x="${a}" y="${y}" width="${b - a}" height="${137 - y}" ${prop}/>`).join('');
+  const door = pose.door ? `<path d="M${pose.door[0]} 137V${pose.door[2]}H${pose.door[1]}V137" fill="none" stroke="rgba(120,135,165,.55)" stroke-width="2.4" stroke-dasharray="3.4 2.2"/>` : '';
+  const bench = pose.bench ? [0, 7.5, 15].map(d => `<rect x="${pose.bench[0]}" y="${pose.bench[2] + d}" width="${pose.bench[1] - pose.bench[0]}" height="4.6" rx="1.4" fill="rgba(150,160,185,.62)" stroke="rgba(120,135,165,.8)" stroke-width=".7"/>`).join('') : '';
   const figs = pose.figs.map(f => figure(f, uid)).join('');
   // a soft shadow where the feet meet the ground (or under the seat)
   const bd = boundsOf(pose.figs), gy = pose.seat ? pose.seat[2] + 0.5 : bd.y1 - 0.6;
   const ground = `<ellipse cx="${f1((bd.x0 + bd.x1) / 2)}" cy="${f1(Math.min(131, gy))}" rx="${f1((bd.x1 - bd.x0) * 0.62 + 4)}" ry="3.2" fill="url(#${uid}G)"/>`;
   const flip = opts.flip ? ' transform="translate(100 0) scale(-1 1)"' : '';
-  return `<svg viewBox="0 0 100 133" xmlns="http://www.w3.org/2000/svg"${opts.size ? ` width="${opts.size[0]}" height="${opts.size[1]}"` : ''}><defs>${filt}</defs><g${flip}>${seat}${wall}${pose.seat ? '' : ground}${pose.rail && !pose.rail[1] ? rail : ''}${figs}${pose.rail && pose.rail[1] ? rail : ''}</g></svg>`;
+  return `<svg viewBox="0 0 100 133" xmlns="http://www.w3.org/2000/svg"${opts.size ? ` width="${opts.size[0]}" height="${opts.size[1]}"` : ''}><defs>${filt}</defs><g${flip}>${seat}${wall}${steps}${door}${pose.seat || pose.steps ? '' : ground}${pose.rail && !pose.rail[1] ? rail : ''}${figs}${pose.rail && pose.rail[1] ? rail : ''}${bench}</g></svg>`;
 }
 const boundsCache = new Map();
 function poseBounds(pose) {
@@ -317,6 +323,61 @@ const POSES = [
   { id: 'c-railback', name: 'On the rail together', tags: ['couples', 'scene'], fit: 'rail', rail: [81, 0], figs: [
     M(36, 81, { s: .95, h: 8, la: [-42, -6, 1, .9], ra: [30, 60] }),
     W(62, 80, { s: .9, h: -12, la: [-14, -4], ra: [40, 8, 1, .9] })] },
+  // ===== Stairs, doorways, benches and flat walls. steps: [[x0, x1, y]…] back to front; door: [x0, x1, top]; bench: [x0, x1, y] seen from behind
+  { id: 'c-stairdown', name: 'Down the steps together', tags: ['couples', 'stairs', 'scene'], fit: 'stairs', steps: [[-3, 103, 113], [-3, 50, 128]], figs: [
+    W(73, 68, { s: .9, t: 182, h: -16, la: [-24, -32], ra: [14, 8], ll: [-14, 4], rl: [7, -4] }),
+    M(28, 82, { s: .94, t: 178, h: 18, la: [-14, -8], ra: [28, 46], ll: [-7, -2], rl: [13, 24, 1, .92] })] },
+  { id: 'c-steplean', name: 'Lean back on me', tags: ['couples', 'stairs', 'sitting'], fit: 'stairs', steps: [[-3, 103, 82], [-3, 103, 103], [-3, 103, 122]], figs: [
+    M(50, 80, { s: .92, h: 12, la: [-34, -8, .9, .85], ra: [34, 8, .9, .85], ll: [-58, -6, .8, .9], rl: [58, 6, .8, .9] }),
+    W(50, 101, { s: .86, h: -14, la: [-16, 40, .9, .9], ra: [16, -40, .9, .9], ll: [-20, 14, .55, .8], rl: [8, -8, .6, .85] })] },
+  { id: 'm-stepwrist', name: 'Wrist over the knee', tags: ['men', 'stairs', 'sitting'], fit: 'stairs', steps: [[-3, 103, 94], [-3, 103, 114]], figs: [
+    M(50, 92, { t: 176, h: -10, la: [-34, 70, .9, .95], ra: [58, 22, .95, .9], ll: [-58, 0, .72, .95], rl: [52, 6, .74, 1] })] },
+  { id: 'm-stepdown', name: 'Coming down the steps', tags: ['men', 'stairs'], fit: 'stairs', steps: [[-3, 103, 116], [-3, 103, 128]], figs: [
+    M(50, 80, { h: 12, la: [-14, 30, 1, .85], ra: [20, -112, 1, .8], ll: [-7, -2], rl: [10, 12, .95, .74] })] },
+  { id: 'm-stepup', name: 'Look back going up', tags: ['men', 'stairs'], fit: 'stairs', steps: [[56, 103, 108], [34, 103, 119], [-3, 103, 130]], figs: [
+    M(45, 81, { t: 174, turn: .6, h: 16, la: [-22, 6], ra: [16, 40], ll: [-14, -20], rl: [58, -4, .9, .72], legFront: 'r' })] },
+  { id: 'w-stepside', name: 'Sideways on the steps', tags: ['women', 'stairs', 'sitting'], fit: 'stairs', steps: [[-3, 60, 95], [-3, 103, 114]], figs: [
+    W(35, 93, { t: 188, turn: .6, h: -6, la: [-40, -14], ra: [26, 70, .9, .9], ll: [100, 6, .9, .82], rl: [66, 26, .95, .8] })] },
+  { id: 'w-doorarm', name: 'Arm up the doorframe', tags: ['women', 'door', 'scene'], fit: 'door', door: [22, 82, 8], figs: [
+    W(50, 81, { t: 176, hip: 7, sh: -5, h: 8, la: [-138, -160], ra: [42, -44], ll: [-2, 2], rl: [12, -16], legFront: 'r' })] },
+  { id: 'w-doorpush', name: 'Hand on the frame', tags: ['women', 'door', 'scene'], fit: 'door', door: [12, 82, 8], figs: [
+    W(55, 81, { t: 183, hip: -5, sh: 3, h: -10, la: [-84, -96, 1, 1, 0, -150], ra: [30, -46, 1, .8], ll: [-4, 2], rl: [16, 8] })] },
+  { id: 'm-doorlean', name: 'Lean in the doorway', tags: ['men', 'door', 'scene'], fit: 'door', door: [20, 65.4, 6], figs: [
+    M(50, 81, { t: 174, h: 6, la: [-14, 28, 1, .85], ra: [8, -26, 1, .85], ll: [16, 24], rl: [-10, -4], legFront: 'l' })] },
+  { id: 'm-doorhold', name: 'Hold the door', tags: ['men', 'door', 'scene'], fit: 'door', door: [22, 80, 6], figs: [
+    M(48, 81, { t: 182, h: -18, sh: 4, la: [-14, 28, 1, .85], ra: [112, 158], ll: [-9, -3], rl: [6, 2] })] },
+  { id: 'c-door', name: 'Across the doorway', tags: ['couples', 'door', 'scene'], fit: 'door', door: [15, 85.5, 6], figs: [
+    M(28, 81, { s: .95, t: 186, h: -8, turn: .5, la: [-6, 18, 1, .85], ra: [16, 58], ll: [4, 2], rl: [22, 10] }),
+    W(72, 83, { s: .92, t: 174, h: 8, turn: -.5, la: [-20, -58], ra: [6, -14], ll: [-20, -8], rl: [-4, -2] })] },
+  { id: 'c-benchback', name: 'Bench from behind', tags: ['couples', 'bench', 'sitting'], fit: 'bench', bench: [6, 94, 82], figs: [
+    M(40, 97, { s: .98, h: 10, la: [-14, 6], ra: [60, 86, .7, .5], ll: [-8, -2, .3, .9], rl: [8, 2, .3, .9] }),
+    W(59, 98, { s: .95, t: 186, h: -24, la: [-8, 10], ra: [12, -6], ll: [-6, 2, .3, .9], rl: [8, -2, .3, .9] })] },
+  { id: 'c-reach', name: 'Reach across the bench', tags: ['couples', 'bench', 'sitting'], seat: [3, 97, 101], figs: [
+    sitM(21, 98, { s: .84, h: 16, ra: [80, 92], la: [-14, 10] }),
+    sitW(79, 98, { s: .84, h: -16, la: [-80, -92], ra: [12, -12] })] },
+  { id: 'c-behind', name: 'Hug over the backrest', tags: ['couples', 'bench'], seat: [12, 88, 99], figs: [
+    M(53, 75, { s: .92, t: 178, h: -14, la: [-26, 40, 1, .9], ra: [26, -40, 1, .9], ll: [-6, -2, 1, 1, 1], rl: [6, 2, 1, 1, 1] }),
+    sitW(48, 96, { s: .92, h: 14, la: [-20, 128, .9, .9], ra: [14, -20] })] },
+  { id: 'm-armsout', name: 'Arms along the backrest', tags: ['men', 'bench', 'sitting'], seat: [4, 96, 98], figs: [
+    sitM(50, 95, { h: 8, la: [-76, -92], ra: [76, 92], ll: [-22, -2, .5], rl: [66, -72, .62, .7, 0, -20] })] },
+  { id: 'w-flatwall', name: 'Back on the wall, foot up', tags: ['women', 'scene', 'flatwall'], fit: 'flatwall', figs: [
+    W(50, 81, { h: 14, sh: 2, la: [-18, 20, 1, .8, 1], ra: [18, -20, 1, .8, 1], ll: [-1, 0], rl: [18, -10, .62, .72], legFront: 'r' })] },
+  { id: 'm-flatwall', name: 'Back on the wall, look off', tags: ['men', 'scene', 'flatwall'], fit: 'flatwall', figs: [
+    M(50, 81, { h: -18, la: [-14, 28, 1, .85], ra: [14, -28, 1, .85], ll: [-16, -8, .62, .74], rl: [3, 1], legFront: 'l' })] },
+  // ===== Looking at the view
+  { id: 'w-view', name: 'Gaze at the view', tags: ['women', 'view'], figs: [W(50, 81, { hip: 5, h: 10, la: [-16, 6], ra: [148, -138, 1, .8], ll: [-2, 1], rl: [10, -6] })] },
+  { id: 'm-view', name: 'Take in the view', tags: ['men', 'view'], figs: [M(50, 81, { h: 8, la: [-34, 34, 1, .9], ra: [12, 4], ll: [-8, -3], rl: [9, 3] })] },
+  { id: 'f-summit', name: 'Made it to the top', tags: ['men', 'view', 'fun'], figs: [M(50, 81, { la: [-142, -156], ra: [142, 156], ll: [-13, -8], rl: [13, 8] })] },
+  { id: 'c-view', name: 'Watch the view together', tags: ['couples', 'view'], figs: [
+    M(40, 81, { s: .96, h: 8, la: [-12, -4], ra: [46, 82, .75, .55] }),
+    W(59, 83, { s: .93, t: 185, h: -22, la: [-14, 26, 1, .8], ra: [12, 2], ll: [-4, 0], rl: [7, -4] })] },
+  { id: 'c-follow', name: 'Follow me', tags: ['couples', 'view', 'fun'], figs: [
+    M(20, 79, { s: .86, h: 12, la: [-16, -8], ra: [36, 50], ll: [-12, -4], rl: [10, 22, 1, .9] }),
+    W(75, 82, { s: .96, t: 183, h: -24, la: [-28, -46], ra: [22, 30], ll: [-10, -22, 1, .9], rl: [12, 4] })] },
+  { id: 'c-lift', name: 'Lift her up', tags: ['couples', 'fun'], figs: [
+    M(48, 82, { s: .98, h: 6, la: [-52, 125, .8, .75], ra: [52, -125, .8, .75], ll: [-9, -3], rl: [9, 3] }),
+    W(52, 57, { s: .86, t: 186, h: 20, la: [-32, 6, .9, .9], ra: [32, -6, .9, .9], ll: [-10, -4, .9, .9, 1], rl: [14, -60, .85, .8, 1] })] },
+  { id: 's-laugh', name: 'Caught laughing', tags: ['selfie', 'men'], figs: [M(50, 86, { h: 8, la: [-132, -160, .6, .45], ra: [36, -145, .75, 1] })] },
   // ===== Friends
   { id: 'g-trio', name: 'Shoulder to shoulder', tags: ['friends', 'standing'], figs: [
     W(22, 84, { s: .88, ra: [70, 100], la: [-8, -4] }),
@@ -339,7 +400,7 @@ const POSES = [
   { id: 'f-star', name: 'Star jump', tags: ['fun', 'women'], figs: [W(50, 72, { la: [-128, -130], ra: [128, 130], ll: [-28, -30], rl: [28, 30] })] }
 ];
 
-const CATS = [['all', 'All'], ['fav', '♥ Favourites'], ['women', 'Women'], ['men', 'Men'], ['couples', 'Couples'], ['friends', 'Friends'], ['photo', 'From photos'], ['scene', 'Lean & sit'], ['sitting', 'Sitting'], ['selfie', 'Selfie'], ['fun', 'Fun']];
+const CATS = [['all', 'All'], ['ideas', '✦ Photo ideas'], ['fav', '♥ Favourites'], ['women', 'Women'], ['men', 'Men'], ['couples', 'Couples'], ['friends', 'Friends'], ['photo', 'From photos'], ['scene', 'Lean & sit'], ['view', 'Views'], ['stairs', 'Stairs'], ['door', 'Doorways'], ['bench', 'Benches'], ['sitting', 'Sitting'], ['selfie', 'Selfie'], ['fun', 'Fun']];
 // ---------- poses traced from real photos (poses-photo.js): figures come without a position,
 // so stand them in the box, feet on the ground, and give seated ones a seat
 function boundsOf(figs) {

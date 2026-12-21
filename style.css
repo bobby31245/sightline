@@ -219,6 +219,12 @@ input[type=range]::-moz-range-thumb { width: 26px; height: 26px; border-radius: 
 .fav { position: absolute; top: 6px; right: 6px; width: 44px; height: 44px; display: grid; place-items: center; }
 .fav i { width: 30px; height: 30px; border-radius: 50%; background: rgba(255,255,255,.85); display: grid; place-items: center; font-style: normal; font-size: 16px; color: #b9b3bb; }
 .fav.on i { color: #e5484d; }
+.poseCard.idea small { line-height: 1.35; padding-top: 3px; }
+.poseCard.idea img { border-radius: 16px 16px 0 0; margin-bottom: 9px; }
+#ideaTip { position: absolute; left: 8px; right: 8px; top: 8px; z-index: 3; display: flex; align-items: flex-start; gap: 6px; padding: 9px 4px 9px 13px; border-radius: 14px; background: rgba(20,20,22,.8); }
+#ideaTip p { margin: 0; flex: 1; font-size: 13px; line-height: 1.35; color: #e5e5ea; }
+#ideaTip b { display: block; color: var(--y); }
+#ideaTip button { flex: none; width: 44px; height: 44px; margin: -6px 0; font-size: 14px; color: #fff; }
 #poseEmpty { color: var(--mute); text-align: center; padding: 30px; }
 
 /* ---------- gallery & viewer */

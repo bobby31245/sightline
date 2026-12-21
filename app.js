@@ -1258,6 +1258,7 @@ syncTop(); syncLive();
    Poses: a see-through mannequin to copy
    ========================================================= */
 const { POSES, CATS, poseURL, poseBounds } = window.SightlinePoses;
+const { IDEAS, ideaURL } = window.SightlineIdeas;
 const poseLayer = $('#poseLayer');
 let poseCat = 'all';
 const favs = new Set(store.get('favPoses', []));
@@ -1340,6 +1341,13 @@ function placePose() {
 function openPoses() { show('poses'); renderPoses(); }
 function renderPoses() {
   $('#poseCats').innerHTML = CATS.map(([k, n]) => `<button data-cat="${k}" class="${poseCat === k ? 'on' : ''}">${n}</button>`).join('');
+  $('#poses h2').textContent = poseCat === 'ideas' ? 'Photo ideas' : 'Poses';
+  if (poseCat === 'ideas') {
+    $('#poseGrid').innerHTML = IDEAS.map(i => `<button class="poseCard idea" data-idea="${i.id}">
+      <img src="${ideaURL(i)}" alt="" loading="lazy" draggable="false"><b>${i.name}</b><small>${i.tip}</small></button>`).join('');
+    $('#poseEmpty').hidden = true; $('#poseCount').textContent = `${IDEAS.length} ideas`;
+    return;
+  }
   const list = POSES.filter(p => poseCat === 'all' || (poseCat === 'fav' ? favs.has(p.id) : p.tags.includes(poseCat)));
   const who = p => p.figs.length > 2 ? `${p.figs.length} people` : p.figs.length === 2 ? 'Two people' : (p.figs[0].g === 'f' ? 'Woman' : 'Man');
   $('#poseGrid').innerHTML = list.map(p => `<button class="poseCard${S.pose?.id === p.id ? ' on' : ''}" data-pose="${p.id}">
@@ -1361,12 +1369,51 @@ $('#poseGrid').onclick = e => {
     favs.has(id) ? favs.delete(id) : favs.add(id);
     store.set('favPoses', [...favs]); renderPoses(); return;
   }
+  const idea = e.target.closest('[data-idea]');
+  if (idea) { applyIdea(idea.dataset.idea); return; }
   const b = e.target.closest('[data-pose]'); if (!b) return;
   setPose(b.dataset.pose);
   backToCamera();
   toast('Drag to move the pose. Pinch to resize it.', 2400);
 };
 $('#posesBack').onclick = () => backToCamera();
+
+/* ---------- photo ideas: set the camera up for a kind of photo and keep the tip on screen */
+function showIdeaTip(idea) {
+  const el = $('#ideaTip'); el.hidden = !idea; if (!idea) return;
+  el.querySelector('b').textContent = idea.name; el.querySelector('span').textContent = idea.tip;
+}
+function endIdea() { // also undo the exposure the idea asked for, unless it was changed by hand since
+  if (S.idea && S.idea.ev && S.ev === S.idea.ev) { S.ev = 0; $('#evRange').value = 0; $('#evVal').textContent = '0.0'; applyExposure(); }
+  S.idea = null; showIdeaTip(null);
+}
+async function applyIdea(id) {
+  const idea = IDEAS.find(i => i.id === id); if (!idea) return;
+  show('cam');
+  if (!S.stream) await openCamera();
+  if (!S.stream) return;
+  endIdea(); cancelSug(true); S.follow = false; S.anim = null;
+  setHint(DEFAULT_HINT);
+  const lens = idea.front ? 'front' : idea.zoom === 0.5 && S.ultraId ? 'ultra' : 'wide', z = lens === 'wide' ? Math.max(1, idea.zoom) : 1;
+  if (lens !== S.lens) {
+    S.zoom = z; buildZoomBar.key = '';
+    try { await startCamera(lens); } catch { toast('Couldn’t switch cameras'); try { await startCamera('wide'); } catch {} }
+  } else { S.zoom = z; animateView(centered(z)); }
+  if (idea.pose) {
+    setPose(idea.pose);
+    S.poseCtx = null; $('#poseIdeas').hidden = true;
+    const p = POSES.find(q => q.id === idea.pose), b = poseBounds(p), h = idea.poseH || 0.8;
+    // small figures stand on a third; big ones in the middle. Feet stay just above the zoom buttons
+    const im = h * 133 / (b.y1 - b.y0), foot = h < 0.5 ? 0.84 : 0.93;
+    Object.assign(S.pose, { h: im, x: h < 0.5 ? 0.36 : 0.5, y: foot - (b.y1 / 133 - 0.5) * im });
+    placePose();
+  } else if (S.pose) clearPose();
+  S.idea = idea;
+  if (idea.ev) { S.ev = idea.ev; $('#evRange').value = idea.ev; $('#evVal').textContent = idea.ev.toFixed(1); applyExposure(); }
+  showIdeaTip(idea);
+}
+$('#ideaTip').addEventListener('pointerdown', e => e.stopPropagation());
+$('#ideaTip button').onclick = endIdea;
 $('#poseBtn').onclick = openPoses;
 $('#poseOpen').onclick = openPoses;
 $('#poseClear').onclick = clearPose;
