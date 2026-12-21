@@ -1,0 +1,60 @@
+'use strict';
+/* On-device AI: MediaPipe (vendor/) with two small Google models.
+   - Scene: an image embedding plus a layer trained on example photos (scene-model.js, made by tools/scene_train.html)
+     says what kind of place the camera sees: sunset, sea, hills, stairs, …
+   - People: body landmarks, to see how many people stand in view and how well one of them matches the mannequin.
+   Loaded in the background after the camera starts. Nothing is sent anywhere; without it the app works as before. */
+(() => {
+const BASE = new URL('.', document.currentScript.src).href;
+let vision, files, embedder, poser;
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+// a dropped connection shouldn't switch the AI off for good: try a few times (a failed import needs a new address)
+async function retry(fn, n = 4) { for (let i = 0; ; i++) try { return await fn(i); } catch (e) { if (i >= n - 1) throw e; await sleep(600 * (i + 1)); } }
+const lib = async () => {
+  if (!vision) vision = await retry(i => import(BASE + 'vendor/vision_bundle.mjs' + (i ? '?r=' + i : '')));
+  if (!files) files = await vision.FilesetResolver.forVisionTasks(BASE + 'vendor/wasm');
+  return vision;
+};
+const make = (kind, model, opts) => retry(async () => {
+  const v = await lib();
+  return v[kind].createFromOptions(files, { baseOptions: { modelAssetPath: BASE + 'vendor/models/' + model, delegate: 'CPU' }, runningMode: 'IMAGE', ...opts });
+}, 3);
+let loadingE, loadingP;
+const loadScene = () => loadingE || (loadingE = make('ImageEmbedder', 'mobilenet_v3_small.tflite', { l2Normalize: true }).then(e => embedder = e));
+const loadPose = () => loadingP || (loadingP = make('PoseLandmarker', 'pose_landmarker_lite.task', { numPoses: 3, minPoseDetectionConfidence: 0.5 }).then(p => poser = p));
+/** 1024 numbers that describe the picture (canvas or image). */
+const embed = src => embedder ? embedder.embed(src).embeddings[0].floatEmbedding : null;
+/** Probabilities per scene type, best first: [{ id, p }, …]. Types can overlap (a sunset over the sea). */
+function classify(f, M = window.SIGHTLINE_SCENE_MODEL) {
+  if (!M || !f) return [];
+  const z = M.W.map((r, k) => { let s = M.b[k]; for (let i = 0; i < r.length; i++) s += r[i] * f[i]; return s * M.scale; });
+  const m = Math.max(...z), e = z.map(v => Math.exp(v - m)), t = e.reduce((a, b) => a + b);
+  return M.classes.map((id, i) => ({ id, p: e[i] / t })).sort((a, b) => b.p - a.p);
+}
+/** Everyone clearly in view: [landmarks, …]. Two people hugging can come back as one. */
+const people = src => poser ? poser.detect(src).landmarks.filter(l => [11, 12, 23, 24].every(i => (l[i].visibility ?? 1) > 0.5)) : null;
+/**
+ * Everyone in a still photo: [{ lm, wl }, …], biggest first. Takes its time: looks at the whole picture and at overlapping
+ * parts of it, because people who touch are easily taken for one.
+ */
+const near = (a, b, k) => { const t = Math.hypot((a[11].x + a[12].x - a[23].x - a[24].x) / 2, (a[11].y + a[12].y - a[23].y - a[24].y) / 2) || 0.1; return [0, 11, 12, 23, 24].reduce((s, i) => s + Math.hypot(a[i].x - b[i].x, a[i].y - b[i].y), 0) / 5 < t * k; };
+function photoPeople(img, max = 3) {
+  if (!poser) return null;
+  const W = img.naturalWidth || img.width, H = img.naturalHeight || img.height, out = [], c = document.createElement('canvas');
+  const look = (x, y, w, h) => {
+    const k = 640 / Math.max(w, h); c.width = Math.round(w * k); c.height = Math.round(h * k); c.getContext('2d').drawImage(img, x, y, w, h, 0, 0, c.width, c.height);
+    const r = poser.detect(c);
+    r.landmarks.forEach((l, i) => {
+      if (![11, 12, 23, 24].every(j => (l[j].visibility ?? 1) > 0.5)) return;
+      const lm = l.map(o => ({ x: (x + o.x * w) / W, y: (y + o.y * h) / H, z: o.z, visibility: o.visibility }));
+      if (!out.some(o => near(o.lm, lm, 0.45))) out.push({ lm, wl: r.worldLandmarks[i] });
+    });
+  };
+  look(0, 0, W, H);
+  if (out.length < 2) for (const f of [0, 0.4]) look(W * f, 0, W * 0.6, H);
+  const tall = o => Math.hypot(o.lm[11].x - o.lm[23].x, (o.lm[11].y - o.lm[23].y) * H / W);
+  out.sort((a, b) => tall(b) - tall(a));
+  return out.filter(o => tall(o) > tall(out[0]) * 0.5).slice(0, max);
+}
+window.SightlineScene = { photoPeople, loadScene, loadPose, embed, classify, people, get ready() { return !!embedder; }, get poseReady() { return !!poser; } };
+})();

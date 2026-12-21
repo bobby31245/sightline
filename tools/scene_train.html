@@ -1,0 +1,84 @@
+<!doctype html><meta charset="utf-8"><title>Scene model training</title>
+<!-- Trains scene-model.js. Serve this repo on :8765 and a photo folder on :8767 (CORS on) with files named
+     <class>_<n>.jpg (test, other search terms) and train/<class>_<query>_<n>.jpg listed in train.json. -->
+<pre id="out"></pre><script src="../scene.js"></script><script>
+const HOST = 'http://127.0.0.1:8767/', q = new URLSearchParams(location.search), out = [];
+const log = s => { out.push(s); document.getElementById('out').textContent = out.join('\n'); };
+const post = (n, b) => again(() => fetch(HOST + n, { method: 'POST', body: b, mode: 'no-cors' }));
+const { embed, classify, loadScene } = window.SightlineScene;
+const CL = ['sunset', 'sea', 'hills', 'stairs', 'door', 'alley', 'street', 'forest', 'wall', 'water', 'room'];
+let seed = +(q.get('seed') || 1); const rnd = () => { seed = (seed * 1664525 + 1013904223) % 4294967296; return seed / 4294967296; };
+const load1 = u => new Promise(r => { const i = new Image(); i.crossOrigin = 'anonymous'; i.onload = () => r(i); i.onerror = () => r(null); i.src = HOST + u; });
+const again = async (fn, n = 6) => { for (let i = 0; ; i++) { try { const r = await fn(i); if (r) return r; } catch (e) { if (i >= n - 1) throw e; } if (i >= n - 1) return null; await new Promise(r => setTimeout(r, 500 * (i + 1))); } };
+const load = u => again(i => load1(u + (i ? '?' + i : '')));
+const json = u => again(async () => (await fetch(HOST + u)).json());
+function views(im, aug) { // the centre 3:4 part, plus shifted, mirrored, brighter/darker copies for training
+  const w0 = im.naturalWidth, h0 = im.naturalHeight, w = Math.min(w0, h0 * 0.75), h = w / 0.75, res = [], cv = document.createElement('canvas'); cv.width = 240; cv.height = 320; const x = cv.getContext('2d', { willReadFrequently: true });
+  for (let k = 0; k < (aug ? 4 : 1); k++) {
+    const s = k ? 0.72 + 0.28 * rnd() : 1, cw = w * s, ch = h * s, ox = k ? (w0 - cw) * rnd() : (w0 - cw) / 2, oy = k ? (h0 - ch) * rnd() : (h0 - ch) / 2;
+    x.setTransform(1, 0, 0, 1, 0, 0); if (k & 1) { x.translate(240, 0); x.scale(-1, 1); }
+    x.filter = k ? `brightness(${0.75 + 0.5 * rnd()}) saturate(${0.8 + 0.4 * rnd()})` : 'none';
+    x.drawImage(im, ox, oy, cw, ch, 0, 0, 240, 320); res.push(Float32Array.from(embed(cv)));
+  }
+  return res;
+}
+const SC = 12;
+function train(X, Y, { ep = 16, lr = 0.02, wd = 0.0015 } = {}) { // softmax layer on normalised embeddings, Adam
+  const D = X[0].length, C = CL.length, n = C * (D + 1), P = new Float64Array(n), m = new Float64Array(n), v = new Float64Array(n), G = new Float64Array(n), idx = X.map((_, i) => i), z = new Float64Array(C); let t = 0;
+  for (let e = 0; e < ep; e++) {
+    for (let i = idx.length - 1; i > 0; i--) { const j = Math.floor(rnd() * (i + 1)); [idx[i], idx[j]] = [idx[j], idx[i]]; }
+    const rate = lr * 0.5 * (1 + Math.cos(Math.PI * e / ep)) + 1e-5;
+    for (let s = 0; s < idx.length; s += 64) {
+      G.fill(0); const B = idx.slice(s, s + 64);
+      for (const k of B) {
+        const x = X[k]; let mx = -1e9, tt = 0;
+        for (let c = 0; c < C; c++) { const o = c * (D + 1); let u = P[o + D]; for (let i = 0; i < D; i++) u += P[o + i] * x[i]; z[c] = u * SC; mx = Math.max(mx, z[c]); }
+        for (let c = 0; c < C; c++) tt += z[c] = Math.exp(z[c] - mx);
+        for (let c = 0; c < C; c++) { const g = (z[c] / tt - (c === Y[k] ? 0.93 : 0.07 / (C - 1))) * SC / B.length, o = c * (D + 1); for (let i = 0; i < D; i++) G[o + i] += g * x[i]; G[o + D] += g; }
+      }
+      t++; for (let i = 0; i < n; i++) { const g = G[i] + wd * P[i]; m[i] = 0.9 * m[i] + 0.1 * g; v[i] = 0.999 * v[i] + 0.001 * g * g; P[i] -= rate * m[i] / (1 - 0.9 ** t) / (Math.sqrt(v[i] / (1 - 0.999 ** t)) + 1e-8); }
+    }
+  }
+  const r = a => +a.toFixed(3);
+  return { classes: CL, scale: SC, W: CL.map((_, c) => Array.from(P.slice(c * (D + 1), c * (D + 1) + D), r)), b: CL.map((_, c) => r(P[c * (D + 1) + D])) };
+}
+// test photos that clearly show two things (judged by eye): either answer is right
+const BOTH = { sea: ['sunset_0', 'sunset_1', 'sunset_2', 'sunset_3', 'sunset_4', 'sunset_6', 'sunset_7', 'sunset_8', 'sunset_9'], sunset: ['sea_2', 'sea_7', 'hills_2', 'hills_4', 'hills_5', 'hills_8', 'water_6', 'water_9'], stairs: ['wall_2'], hills: ['water_2', 'water_3', 'water_5'] };
+(async () => {
+  // Step 1, ?embed=k&of=n: embed a share of the photos and save them (emb_k.bin, emb_k.json). Step 2, ?cached=n: train.
+  const t0 = performance.now(), names = await json('train.json'), fin = await json('final.json');
+  if (q.has('embed')) {
+    const k = +q.get('embed'), n = +q.get('of'), all = names.map(x => ['train', 'train/' + x]).concat(CL.flatMap(c => [...Array(10).keys()].map(i => ['dev', `${c}_${i}.jpg`])), fin.map(x => ['final', 'final/' + x])).filter((_, i) => i % n === k);
+    await loadScene(); const meta = [], chunks = [];
+    for (const [set, u] of all) { const im = await load(u); if (!im) continue; const v = views(im, set === 'train'); meta.push([set, u, v.length]); chunks.push(...v); }
+    await post(`emb_${k}.bin`, new Blob(chunks)); await post(`emb_${k}.json`, JSON.stringify(meta)); return;
+  }
+  const tr = [], te = [], fs = [];
+  for (let k = 0; k < +q.get('cached'); k++) {
+    const meta = await json(`emb_${k}.json`), F = new Float32Array(await again(async () => (await fetch(HOST + `emb_${k}.bin`)).arrayBuffer())); let o = 0;
+    for (const [set, u, n] of meta) { const nm = u.split('/').pop().replace('.jpg', ''), v = []; for (let i = 0; i < n; i++, o += 1024) v.push(F.subarray(o, o + 1024)); ({ train: tr, dev: te, final: fs })[set].push({ n: nm, y: CL.indexOf(nm.split('_')[0]), g: +nm.split('_')[1], v }); }
+  }
+  log(`${tr.length} of ${names.length} train, ${te.length} dev, ${fs.length} of ${fin.length} final`);
+  const evalSet = (M, S) => { let a1 = 0, a2 = 0, conf = 0, ok = 0; const bad = [], hard = [], per = CL.map(() => [0, 0]);
+    S.forEach(o => { const r = classify(o.v[0], M), c = CL[o.y]; per[o.y][1]++; if (r[0].id === c) { a1++; per[o.y][0]++; } else if ((BOTH[r[0].id] || []).includes(o.n)) hard.push(o.n); else bad.push(`${o.n}→${r[0].id}(${r[0].p.toFixed(2)})`); if (r[0].id === c || r[1].id === c) a2++; if (r[0].p > 0.6) { conf++; if (r[0].id === c) ok++; } });
+    return { a1: a1 / S.length, a2: a2 / S.length, both: (a1 + hard.length) / S.length, conf: conf / S.length, ok: ok / conf, bad, per }; };
+  const show = (t, r) => log(`${t}: top-1 ${(r.a1 * 100).toFixed(1)}%  counting two-scene photos ${(r.both * 100).toFixed(1)}%  top-2 ${(r.a2 * 100).toFixed(1)}%  when sure (${(r.conf * 100).toFixed(0)}% of photos) ${(r.ok * 100).toFixed(1)}%`);
+  const flat = S => [S.flatMap(o => o.v), S.flatMap(o => o.v.map(() => o.y))];
+  // Search results are messy. Drop training photos whose label the other folds strongly disagree with.
+  const fold = tr.map(() => Math.floor(rnd() * 3)); let drop = 0;
+  for (let g = 0; g < 3; g++) {
+    const [X, Y] = flat(tr.filter((_, i) => fold[i] !== g)), M = train(X, Y, { ep: 6 });
+    tr.forEach((o, i) => { if (fold[i] !== g) return; const r = classify(o.v[0], M), own = r.find(c => c.id === CL[o.y]).p; if (own < 0.06 && r[0].p > 0.5) { o.bad = 1; drop++; } });
+  }
+  log(`dropped ${drop} mislabelled training photos`);
+  const [X, Y] = flat(tr.filter(o => !o.bad)), M = train(X, Y, { ep: 14 }), r = evalSet(M, te);
+  const rep = (t, r) => { show(t, r); log(CL.map((c, i) => `${c} ${r.per[i][0]}/${r.per[i][1]}`).join(', ')); log(r.bad.join(' ')); };
+  rep('development test', r);
+  if (q.get('final')) {
+    rep('FINAL test, never used for choices', evalSet(M, fs));
+  }
+  log(`${((performance.now() - t0) / 1000).toFixed(1)} s`);
+  await post('scene-model.js', '/* Trained by tools/scene_train.html. Generated, do not edit by hand. */\nwindow.SIGHTLINE_SCENE_MODEL = ' + JSON.stringify(M) + ';\n');
+  await post('train.txt', out.join('\n'));
+})().catch(e => post('train.txt', 'FAIL ' + e.stack));
+</script>

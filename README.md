@@ -4,7 +4,7 @@ A camera web app for iPhone that finds the photo hiding in a scene, with poses t
 
 - **Live mode** (on by default): just point the camera. Sightline keeps scanning and marks ✦ shots (good compositions), ◎ details (one subject that stands out against a calm background, the "what I see → what I take" style), and solo and couple spots (where people would look best, shown as a ghost mannequin). Tap any of them to lock on or to drop the pose there. Toggle each kind with the chips under the viewfinder.
 - **Find a shot**: tap ✦ and Sightline scans the view, draws a yellow frame around the best composition, and keeps it locked to the scene as you move. Drag the corner to resize it, then zoom or aim at it, or tap the frame to jump straight in.
-- **Poses**: 47 mannequin poses for women, men, couples and friends. Pick one and a see-through figure sits over the camera. Drag to move it, pinch to resize it, and use the slider to make it more or less visible.
+- **Poses**: 175 mannequin poses, seen from the front, the side and behind, for women, men, couples and friends. Pick one and a see-through figure sits over the camera. Drag to move it, pinch to resize it, and use the slider to make it more or less visible.
 - **Edit**: looks (Cine, Honey, Clay, Coast, Dusk, Summer, Moss, Noir, Silver), adjustments, effects (grain, vignette, glow, light leak), frames, and smart crop ideas, including detail crops for photos you already took.
 - **Save** to Photos through the share sheet. Shots are also kept in the in-app gallery on your phone.
 
@@ -15,6 +15,13 @@ Everything runs on the phone. No account, no uploads.
 Open the site in Safari, tap **Share**, then **Add to Home Screen**.
 
 ## Newer features
+
+- **Knows where you are**: a small on-device model recognises 11 kinds of places (sunset, sea, mountains, reflections, forest, stairs, doorway, alley, street, plain wall, indoors) and suggests poses that suit them. It also says whether a view, a solo photo or a couple photo works best there, and counts the people in view.
+- **Copy a pose from a photo**: pick a photo or screenshot, and Sightline turns the person in it into a mannequin over your camera (Poses → *Copy from photo*). Works best with one person who is fully in view; two people who hold each other tight are often seen as one.
+- **Pose match**: with a pose on screen, a ring shows how closely the person in view matches it and which arm or leg to move.
+- **Angle advice**: "tilt up a little", "go lower", "step back", from the tilt sensor and where people are in the frame.
+- **See similar photos**: opens a search for your kind of place on Pinterest, TikTok or Instagram. Only the search words are sent, never your camera picture.
+- **Photo ideas**: 16 ideas that set up zoom, exposure and a pose for you.
 
 - **Scene-aware poses**: Live mode looks for walls, ledges and railings and suggests a pose that uses them (shoulder on the wall, sitting on the ledge, leaning on the rail). It reads perspective, so figures further away are drawn smaller. Tap a spot to get a row of other poses that fit it.
 - **Poses from real photos**: about 60 poses were traced from example photos with a body-landmark model and turned into mannequins (category *From photos*). Figures can turn sideways and have rounded shading and shadows.

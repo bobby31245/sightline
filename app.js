@@ -832,6 +832,7 @@ async function scan() {
   setTarget(shifted(ideas[0], m0));
 }
 function setTarget(R) {
+  setShown($('#advice'), false);
   S.info = { name: R.name || (R.kind === 'detail' ? 'detail' : 'shot'), tip: R.tip || 'Hold still for best results', line: R.line || null, kind: R.kind, ev: R.ev || 0 };
   $('#boxLabel').textContent = S.info.name;
   S.target = clampRect(R);
@@ -978,6 +979,7 @@ function loop(now) {
   else if ((S.frameNo & 1) === 0) track();
   if (S.tgt && !drag) S.target = shifted(S.tgt.rect, S.tgt.t0);
   if (S.live.on && !S.sug && !S.busy && !capturing && now - S.live.last > 650 && video.readyState >= 2) liveAnalyze();
+  aiStep(now);
   if (S.anim) stepAnim(now);
   else if (S.follow && S.target) {
     const g = clampRect(S.target);
@@ -988,6 +990,96 @@ function loop(now) {
   if ((S.frameNo & 7) === 0) buildZoomBar();
 }
 requestAnimationFrame(loop);
+
+/* =========================================================
+   On-device AI: what kind of place is this, who is in view, and how well do they match the pose
+   ========================================================= */
+const Coach = window.SightlineCoach, AI = window.SightlineScene;
+const aiCv = mkCanvas(240, 320);
+S.scene = null; S.people = 0; S.match = null;
+let aiProb = null, aiLast = 0, poseLast = 0, sceneWas = '', sceneHits = 0;
+function loadAI() { // after the camera runs, so the viewfinder never waits for it
+  if (loadAI.on || !AI) return; loadAI.on = true;
+  setTimeout(() => AI.loadScene().then(() => AI.loadPose()).catch(e => { console.warn('AI unavailable', e); }), 900);
+}
+function aiFrame() {
+  const V = S.view, h = Math.round(240 / ratio()); if (aiCv.height !== h) aiCv.height = h;
+  const x = ctx2d(aiCv); x.imageSmoothingQuality = 'high'; x.drawImage(video, V.x, V.y, V.w, V.h, 0, 0, 240, h);
+  return aiCv;
+}
+function aiStep(now) {
+  if (!AI || S.busy || capturing || S.anim || video.readyState < 2) return;
+  if (AI.poseReady && now - poseLast > (S.pose ? 420 : 1300)) { // people
+    poseLast = now;
+    try {
+      const ls = AI.people(aiFrame()) || [];
+      S.people = ls.length;
+      if (ls.length) { // head to feet of everyone in view
+        const top = Math.min(...ls.map(l => l[0].y - 0.9 * Math.abs(l[11].y - l[0].y))), bot = Math.max(...ls.map(l => Math.max(l[27].y, l[28].y))), feet = ls.every(l => Math.max(l[27].visibility ?? 1, l[28].visibility ?? 1) > 0.5 && Math.max(l[27].y, l[28].y) < 0.985);
+        S.pbox = { top, bottom: bot, h: Math.min(1, bot) - Math.max(0, top), feet };
+      } else S.pbox = null;
+      const P = S.pose && POSES.find(p => p.id === S.pose.id), m = P && ls.length ? Coach.match(poseLimbs(P, S.pose.flip), ls, ratio()) : null;
+      S.match = m ? { score: S.match ? lerp(S.match.score, m.score, 0.5) : m.score, hint: m.hint } : null;
+    } catch (e) { poseLast = now + 5000; }
+    drawMatch(); if (S.live.on) drawAdvice(); drawAngle(); return;
+  }
+  if (AI.ready && S.live.on && !S.sug && now - aiLast > 1100 && (S.speed || 0) < 0.03) { // place
+    aiLast = now;
+    try {
+      const r = AI.classify(AI.embed(aiFrame())); if (!r.length) return;
+      const o = Object.fromEntries(r.map(q => [q.id, q.p]));
+      aiProb = aiProb ? Object.fromEntries(Object.keys(o).map(k => [k, lerp(aiProb[k], o[k], 0.55)])) : o;
+      const sc = Coach.sceneOf(Object.entries(aiProb).map(([id, p]) => ({ id, p })).sort((a, b) => b.p - a.p)), id = sc ? sc.id : '';
+      sceneHits = id === sceneWas ? sceneHits + 1 : 0; sceneWas = id; // the same answer twice before it shows
+      if (sceneHits >= 1 && id !== (S.scene ? S.scene.id : '')) { S.scene = sc; S.live.cands = S.live.cands.filter(c => c.kind === 'shot' || c.kind === 'detail'); }
+    } catch (e) { aiLast = now + 5000; }
+    drawAdvice(); drawAngle();
+  }
+}
+let angleWas = '', angleHits = 0;
+function drawAngle() {
+  const el = $('#angle'), kind = S.pose ? (POSES.find(p => p.id === S.pose.id)?.figs.length > 1 ? 'couple' : 'solo') : S.advice ? S.advice.kind : 'view';
+  const a = (S.live.on || S.pose) && !S.sug && !S.idea ? Coach.angleAdvice(S.scene && S.scene.id, kind, pitch, S.pbox) : null, t = a ? a.text : '';
+  angleHits = t === angleWas ? angleHits + 1 : 0; angleWas = t;
+  if (t && angleHits < 1) return; // steady for two looks before it changes
+  setShown(el, !!a); if (!a) return;
+  el.classList.toggle('ok', !!a.ok); if (el.lastChild.textContent !== t) el.lastChild.textContent = t;
+}
+function openExamples() { // the search opens in the browser only when a site is tapped
+  const kind = S.pose ? (POSES.find(p => p.id === S.pose.id)?.figs.length > 1 ? 'couple' : 'solo') : S.advice ? S.advice.kind : 'solo', q = Coach.query(S.scene && S.scene.id, kind);
+  $('#sheetCard').innerHTML = `<h3>See similar photos</h3><p>Searches for “${q}”. Your camera picture isn’t sent.</p>` + Coach.links(q).map(l => `<a class="linkBtn" href="${l.url}" target="_blank" rel="noopener noreferrer">${l.name}</a>`).join('') + '<p>See one you like? Take a screenshot, come back and let Sightline copy the pose.</p><button class="btn" id="exCopy">Copy a pose from a photo</button><button class="btn ghost" id="exClose">Close</button>';
+  $('#sheet').hidden = false; $('#sheet').onclick = e => { if (e.target.id === 'sheet') e.target.hidden = true; };
+  $('#exClose').onclick = () => { $('#sheet').hidden = true; };
+  $('#exCopy').onclick = () => { $('#sheet').hidden = true; $('#poseFile').click(); };
+}
+$('#exBtn').onclick = openExamples; $('#exPose').onclick = openExamples;
+function drawAdvice() {
+  const el = $('#advice'), a = S.live.on && !S.sug && !S.pose && !S.idea ? Coach.advise(S.scene, { people: S.people, ...S.live.quality }) : null;
+  S.advice = a; setShown(el, !!a); if (!a) return;
+  const what = { view: 'zoom in on the view', solo: 'take a solo photo', couple: 'take a couple photo', group: 'take a group photo' }[a.kind];
+  const t1 = S.scene ? S.scene.name : a.why, t2 = 'Best here: ' + what;
+  if (el.dataset.t !== t1 + t2) { el.dataset.t = t1 + t2; el.querySelector('b').textContent = t1; el.querySelector('span').textContent = t2; }
+  setShown($('#ideaBtn'), !!S.scene);
+}
+function drawMatch() {
+  vf.classList.toggle('posing', !!S.pose);
+  const el = $('#match'), m = S.match; setShown(el, !!(m && S.pose)); if (!m || !S.pose) return;
+  const p = Math.round(m.score * 100);
+  el.style.setProperty('--p', p); el.classList.toggle('ok', p >= 82);
+  el.querySelector('b').textContent = p + '%'; el.querySelector('span').textContent = m.hint;
+}
+$('#advice').addEventListener('pointerdown', e => e.stopPropagation());
+$('#adviceGo').onclick = () => {
+  const a = S.advice; if (!a) return;
+  if (a.kind === 'group') { poseCat = 'friends'; openPoses(); return; }
+  if (a.kind === 'view') { const el = liveEl.querySelector('.cand.shot') || liveEl.querySelector('.cand.detail'); if (el) el.click(); else scan(); setShown($('#advice'), false); return; }
+  const el = [...liveEl.querySelectorAll('.spot')].find(s => { const c = S.live.cands.find(c => String(c.id) === s.dataset.id); return c && c.kind === a.kind; });
+  if (el) el.click();
+  else { setPose(spotPoseId(a.kind)); S.poseCtx = null; placePose(); }
+  setShown($('#advice'), false);
+};
+let ideaTurn = 0;
+$('#ideaBtn').onclick = () => { const s = S.scene; if (s) applyIdea(s.ideas[ideaTurn++ % s.ideas.length]); };
 
 /* =========================================================
    Live mode: keeps scanning while you point the camera
@@ -1014,14 +1106,16 @@ function liveAnalyze() {
       if (!L.kinds[kind]) continue;
       let got = null;
       for (const pr of props) { // scenery first: something to lean on or sit on
-        if (pr === used) continue;
+        if (pr === used || (S.scene && !S.scene.props.includes(pr.type))) continue; // no ledges in the waves, no walls in the sky
         const id = propPoseId(pr.type, kind), bx = placeOnProp(M, pr, id, props.horizon);
         if (bx) { got = { kind, r: toS(bx), poseId: id, flip: bx.flip, prop: pr.type, pa: { pr, w: M.w, h: M.h, hz: props.horizon, bx } }; used = pr; break; }
       }
-      if (!got) { const b = findSpot(M, kind); if (b) got = { kind, r: toS(b) }; }
+      if (!got) { const b = findSpot(M, kind); if (b) got = { kind, r: toS(b), q: clamp(b.score / 0.7, 0, 1), poseId: S.scene ? spotPoseId(kind) : undefined }; }
       if (got) found.push(got);
     }
   }
+  const q = k => { const f = found.find(f => f.kind === k); return f ? f.q ?? 0.85 : 0; };
+  L.quality = { shot: found.some(f => f.kind === 'shot' || f.kind === 'detail') ? 0.7 : 0.2, solo: q('solo'), couple: q('couple') };
   // match with what we already show, so suggestions settle instead of flickering
   for (const c of L.cands) c.hit = false;
   for (const f of found) {
@@ -1039,6 +1133,7 @@ function liveAnalyze() {
 }
 function spotPoseId(kind) {
   const last = store.get('pose', null), p = last && POSES.find(p => p.id === last);
+  if (S.scene) return Coach.posesFor(S.scene.id, kind, p && p.figs.length === 1 ? p.figs[0].g : 'f')[0];
   if (p && (kind === 'solo' ? p.figs.length === 1 : p.figs.length === 2)) return p.id;
   return SPOT_POSE[kind];
 }
@@ -1142,7 +1237,7 @@ function syncLive() {
   if (!L.on) { L.cands = []; liveEl.innerHTML = ''; setHint(DEFAULT_HINT); }
 }
 $('#liveBtn').onclick = () => {
-  S.live.on = !S.live.on; store.set('live', S.live.on); syncLive();
+  S.live.on = !S.live.on; store.set('live', S.live.on); syncLive(); drawAdvice();
   toast(S.live.on ? 'Live: just point the camera' : 'Live off. Tap ✦ to scan', 1600);
 };
 $('#liveChips').onclick = e => {
@@ -1210,12 +1305,16 @@ function suggestEv(ev, why) { // used when a find wants a different exposure, li
 
 /* ---------- level line: keeps the horizon straight using the phone's tilt sensor */
 const levelEl = $('#level');
-let motionAsked = false, tilt = null;
+let motionAsked = false, tilt = null, pitch = null;
 function enableMotion() {
   if (motionAsked) return; motionAsked = true;
   const listen = () => addEventListener('devicemotion', e => {
     const g = e.accelerationIncludingGravity;
     if (!g || g.x == null || g.y == null) return;
+    { // how far the camera looks up (+) or down (-); iPhones report gravity with the opposite sign to Android
+      const s = isIOS ? 1 : -1, p = Math.atan2(s * (g.z || 0), Math.hypot(g.x, g.y)) * 180 / Math.PI;
+      pitch = pitch == null ? p : lerp(pitch, p, 0.2);
+    }
     if (Math.abs(g.z || 0) > 8.3) { tilt = null; return; } // phone lying flat
     let a = Math.atan2(g.x, g.y) * 180 / Math.PI;
     if (a > 90) a -= 180; if (a < -90) a += 180; // some browsers report the axes inverted
@@ -1257,7 +1356,7 @@ syncTop(); syncLive();
 /* =========================================================
    Poses: a see-through mannequin to copy
    ========================================================= */
-const { POSES, CATS, poseURL, poseBounds } = window.SightlinePoses;
+const { POSES, CATS, poseURL, poseBounds, poseLimbs, placeFigs } = window.SightlinePoses;
 const { IDEAS, ideaURL } = window.SightlineIdeas;
 const poseLayer = $('#poseLayer');
 let poseCat = 'all';
@@ -1281,7 +1380,11 @@ function ideasForSpot(ctx) {
   const g = last && last.figs.length === 1 ? last.figs[0].g : null;
   let list = POSES.filter(p => p.figs.length === n && (ctx.prop ? p.fit === ctx.prop : !p.fit && !p.tags.includes('selfie')));
   if (g && n === 1) list = list.filter(p => p.figs[0].g === g).concat(list.filter(p => p.figs[0].g !== g));
-  return list.slice(0, 10);
+  if (S.scene && !ctx.prop) { // poses that suit this kind of place come first
+    const fit = Coach.posesFor(S.scene.id, n === 2 ? 'couple' : 'solo', g || 'f').map(id => POSES.find(p => p.id === id)).filter(p => p && p.figs.length === n);
+    list = fit.concat(list.filter(p => !fit.includes(p)));
+  }
+  return list.slice(0, 14);
 }
 function refitPose(id) {
   const ctx = S.poseCtx, p = POSES.find(q => q.id === id); if (!ctx || !p || !S.pose) return;
@@ -1323,7 +1426,7 @@ $('#poseIdeas').addEventListener('click', e => {
 
 function clearPose() {
   S.poseCtx = null; $('#poseIdeas').hidden = true;
-  S.pose = null; poseLayer.hidden = true; poseLayer.innerHTML = '';
+  S.pose = null; S.match = null; vf.classList.remove('posing'); $('#match').hidden = true; poseLayer.hidden = true; poseLayer.innerHTML = '';
   $('#poseBar').hidden = true; $('#poseBtn').classList.remove('on');
   store.set('pose', null);
   requestAnimationFrame(layout);
@@ -1338,6 +1441,45 @@ function placePose() {
   if (img && img.getAttribute('src') !== want) img.setAttribute('src', want);
   poseLayer.style.opacity = P.op / 100;
 }
+/* ---------- your own poses: copied from a photo you pick. The photo stays on the phone and isn't kept, only the pose is */
+const mine = store.get('minePoses', []); POSES.push(...mine);
+const saveMine = () => store.set('minePoses', POSES.filter(p => p.tags.includes('mine')));
+async function copyPose(file) {
+  if (!file) return;
+  const url = URL.createObjectURL(file), img = new Image();
+  const close = sheet('<h3>Copying the pose</h3><p>Looking for people in your photo…</p>');
+  try {
+    img.src = url; await img.decode(); await nextFrame();
+    await AI.loadPose();
+    const found = AI.photoPeople(img) || [];
+    if (!found.length) { close(); sheet('<h3>No clear pose found</h3><p>Pick a photo where the whole person is easy to see, without a collage or text over it.</p><button class="btn" data-x>OK</button>', (c, x) => { c.querySelector('[data-x]').onclick = x; }); return; }
+    const asp = img.naturalWidth / img.naturalHeight, id = 'mine-' + Date.now().toString(36), n0 = POSES.filter(p => p.tags.includes('mine')).length + 1;
+    let sex = found.map((_, i) => found.length === 1 ? 'f' : i % 2 ? 'm' : 'f'), pose;
+    const build = () => { pose = placeFigs(Coach.poseFrom(found, asp, sex, id, `My pose ${n0}`)); };
+    const draw = () => {
+      build();
+      sheet(`<h3>Copy this pose?</h3><div class="copyRow"><img src="${url}" alt="Your photo"><img src="${poseURL(pose)}" alt="The pose"></div>
+        ${pose.whole ? '' : '<p>The legs aren’t fully in the photo, so they’re a guess.</p>'}
+        <div class="segRow">${sex.map((g, i) => `<button data-g="${i}">${sex.length > 1 ? ['Left', 'Middle', 'Right'][sex.length === 2 && i ? 2 : i] + ': ' : ''}${g === 'f' ? 'Woman' : 'Man'}</button>`).join('')}</div>
+        ${found.length === 1 ? '<button class="linkTxt" data-two>Two people in your photo?</button>' : ''}
+        <button class="btn" data-ok>Use this pose</button><button class="btn ghost" data-no>Cancel</button>`, (c, x) => {
+        const done = () => { x(); URL.revokeObjectURL(url); };
+        c.querySelectorAll('[data-g]').forEach(b => { b.onclick = () => { const i = +b.dataset.g; sex[i] = sex[i] === 'f' ? 'm' : 'f'; draw(); }; });
+        const two = c.querySelector('[data-two]');
+        if (two) two.onclick = () => { done(); poseCat = 'couples'; if (S.screen === 'poses') renderPoses(); else openPoses(); toast('People who hold each other tight can look like one person. Pick the couple pose that comes closest.', 4200); };
+        c.querySelector('[data-no]').onclick = done; $('#sheet').onclick = e => { if (e.target.id === 'sheet') done(); };
+        c.querySelector('[data-ok]').onclick = async () => {
+          done(); POSES.push(pose); saveMine(); poseCat = 'mine';
+          show('cam'); if (!S.stream) await openCamera();
+          setPose(pose.id); toast('Saved under My poses', 2200);
+        };
+      });
+    };
+    draw();
+  } catch (e) { console.warn(e); close(); toast('Couldn’t read that photo'); URL.revokeObjectURL(url); }
+}
+$('#poseFile').onchange = e => { const f = e.target.files[0]; e.target.value = ''; copyPose(f); };
+$('#poseCopy').onclick = () => $('#poseFile').click();
 function openPoses() { show('poses'); renderPoses(); }
 function renderPoses() {
   $('#poseCats').innerHTML = CATS.map(([k, n]) => `<button data-cat="${k}" class="${poseCat === k ? 'on' : ''}">${n}</button>`).join('');
@@ -1352,7 +1494,8 @@ function renderPoses() {
   const who = p => p.figs.length > 2 ? `${p.figs.length} people` : p.figs.length === 2 ? 'Two people' : (p.figs[0].g === 'f' ? 'Woman' : 'Man');
   $('#poseGrid').innerHTML = list.map(p => `<button class="poseCard${S.pose?.id === p.id ? ' on' : ''}" data-pose="${p.id}">
       <img src="${poseURL(p)}" alt="" loading="lazy" draggable="false"><b>${p.name}</b><small>${who(p)}</small>
-      <span class="fav${favs.has(p.id) ? ' on' : ''}" data-fav="${p.id}" role="button" aria-label="Favourite"><i>♥</i></span></button>`).join('');
+      ${p.tags.includes('mine') ? `<span class="fav del" data-del="${p.id}" role="button" aria-label="Delete"><i>✕</i></span>` : ''}<span class="fav${favs.has(p.id) ? ' on' : ''}" data-fav="${p.id}" role="button" aria-label="Favourite"><i>♥</i></span></button>`).join('');
+  $('#poseEmpty').textContent = poseCat === 'mine' ? 'Copy a pose from any photo or screenshot with the button above. It’ll be kept here.' : 'Tap the ♥ on any pose to keep it here.';
   $('#poseEmpty').hidden = list.length > 0;
   $('#poseCount').textContent = `${POSES.length} poses`;
 }
@@ -1363,6 +1506,13 @@ $('#poseCats').onclick = e => {
   $(`[data-cat="${poseCat}"]`)?.scrollIntoView({ block: 'nearest', inline: 'center', behavior: 'smooth' });
 };
 $('#poseGrid').onclick = e => {
+  const del = e.target.closest('[data-del]');
+  if (del) {
+    confirmSheet('Delete this pose?', 'It’ll be removed from My poses.', 'Delete').then(ok => {
+      if (!ok) return; const i = POSES.findIndex(p => p.id === del.dataset.del); if (i >= 0) POSES.splice(i, 1);
+      if (S.pose && S.pose.id === del.dataset.del) clearPose(); saveMine(); renderPoses();
+    }); return;
+  }
   const f = e.target.closest('[data-fav]');
   if (f) {
     const id = f.dataset.fav;
@@ -2113,7 +2263,7 @@ async function openCamera() {
   try {
     await startCamera('wide');
     store.set('camOK', true);
-    show('cam');
+    show('cam'); loadAI();
   } catch (err) {
     show('start');
     msg.hidden = false;

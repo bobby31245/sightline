@@ -59,119 +59,130 @@ function egg(c, rx, ry, ang, jaw = 0.78) { // head: wider crown, narrower chin
 const rot = (v, a) => { const c = Math.cos(rad(a)), s = Math.sin(rad(a)); return [v[0] * c - v[1] * s, v[0] * s + v[1] * c]; };
 
 // ---------- one figure
+/* A small 3D skeleton, seen from the front of the picture and painted back to front.
+   Two ways to write a figure:
+   - flat (la, ra, ll, rl): screen angles, as described at the top; lengths below 1 point toward the camera.
+   - 3D (yaw set): yaw = the way the body faces (0 camera, 90 picture-right, 180 away, -90 picture-left),
+     lean (toward picture-right), bend (forward), head: [turn, nod, tilt], and limbs
+     al, ar, ll, lr = [angle from hanging, heading, lower angle, lower heading]. Headings are relative to the body:
+     0 forward, 90 / -90 to its sides, 180 back. al / ll are the limbs on picture-left when it faces the camera. */
+const HAIR = { m: '#5d6b82', f: '#8f5f70', x: '#655f86' };
+const v3 = (a, b, k = 1) => [a[0] + b[0] * k, a[1] + b[1] * k, a[2] + b[2] * k];
 function figure(f, uid, acc) {
-  const B0 = BODY[f.g || 'm'], s = (f.s ?? 1) * B0.s, col = COLORS[f.c || f.g || 'm'];
-  // turn: -1..1, the body rotated toward picture-left (-) or picture-right (+). Seen at an angle the body
-  // gets narrower, the face moves to that side, and the far arm and leg go behind and into shadow.
-  const tn = clamp(f.turn || 0, -1, 1), kw = 0.42 + 0.58 * Math.cos(tn * Math.PI * 0.42);
-  const B = tn ? { ...B0, shW: B0.shW * kw, chest: B0.chest * (0.55 + 0.45 * kw), waist: B0.waist * (0.6 + 0.4 * kw), hipW: B0.hipW * (0.55 + 0.45 * kw), hipJ: B0.hipJ * kw } : B0;
-  const T = f.t ?? 180;
-  const pelvis = [f.x, f.y];
-  const up = dir(T), perp = [-up[1], up[0]];
-  const hipDir = rot(perp, f.hip || 0), shDir = rot(perp, f.sh || 0), wDir = rot(perp, ((f.hip || 0) + (f.sh || 0)) / 2);
-  const neck = add(pelvis, up, B.torso * s);
-  const waistC = add(pelvis, up, B.torso * s * 0.4);
-  const P = (base, d, k, u = 0) => add(add(base, d, k * s), up, u * s);
-  const shL = P(neck, shDir, -B.shW, -2.6), shR = P(neck, shDir, B.shW, -2.6);
-  const hipL = P(pelvis, hipDir, -B.hipJ, -2.5), hipR = P(pelvis, hipDir, B.hipJ, -2.5);
-  const torso = smooth([
-    P(neck, shDir, -B.neckR * 1.05, 0.6), P(neck, shDir, -B.shW * 0.72, -0.4), P(neck, shDir, -B.shW * 1.08, -2.6),
-    P(neck, shDir, -B.chest, -8.5), P(waistC, wDir, -B.waist, 0), P(pelvis, hipDir, -B.hipW, 1.2),
-    P(pelvis, hipDir, -B.hipW * 0.82, -3.4), P(pelvis, hipDir, 0, -5.2),
-    P(pelvis, hipDir, B.hipW * 0.82, -3.4), P(pelvis, hipDir, B.hipW, 1.2), P(waistC, wDir, B.waist, 0),
-    P(neck, shDir, B.chest, -8.5), P(neck, shDir, B.shW * 1.08, -2.6), P(neck, shDir, B.shW * 0.72, -0.4),
-    P(neck, shDir, B.neckR * 1.05, 0.6)
-  ]);
-  const headDir = dir(T + (f.h || 0));
-  const neckTop = add(add(neck, headDir, 3.2 * s), perp, tn * 1.1 * s);
-  const headC = add(add(neckTop, headDir, B.head[1] * s * 0.86), perp, tn * 0.9 * s);
-  const limb = (root, L, l1, l2) => {
-    const a = add(root, dir(L[0]), l1 * s * (L[2] ?? 1));
-    const b = add(a, dir(L[1]), l2 * s * (L[3] ?? 1));
-    return { root, a, b, L, behind: !!L[4] };
+  const B = BODY[f.g || 'm'], s = (f.s ?? 1) * B.s, col = COLORS[f.c || f.g || 'm'], fem = (f.g || 'm') === 'f', flat = f.yaw == null;
+  const R = v => v * s, yaw = rad(flat ? clamp(f.turn || 0, -1, 1) * 72 : f.yaw);
+  const F = flat && f.away ? [0, 0, -1] : [Math.sin(yaw), 0, Math.cos(yaw)], X = [Math.cos(yaw), 0, -Math.sin(yaw)]; // facing, and the body's side axis
+  // up along the spine (y is down on screen, z toward the viewer)
+  let up;
+  if (flat) { const u = dir(f.t ?? 180); up = [u[0], u[1], 0]; }
+  else { const l = rad(f.lean || 0), q = rad(f.bend || 0); up = [Math.sin(l) + F[0] * Math.sin(q), -Math.cos(l) * Math.cos(q), F[2] * Math.sin(q)]; const n = Math.hypot(...up); up = up.map(v => v / n); }
+  const roll = (v, deg) => { const c = Math.cos(rad(deg)), k = Math.sin(rad(deg)); return [v[0] * c - v[1] * k, v[0] * k + v[1] * c, v[2]]; };
+  const base = flat ? roll(X, (f.t ?? 180) > 0 ? 180 - (f.t ?? 180) : -180 - f.t) : X;
+  const hipX = roll(base, f.hip || 0), shX = roll(base, f.sh || 0), midX = roll(base, ((f.hip || 0) + (f.sh || 0)) / 2);
+  const pel = [f.x, f.y, f.z || 0], at = (k, ax = [0, 0, 0], u = 0, fw = 0) => v3(v3(v3(pel, up, R(k)), ax, R(u)), F, R(fw));
+  const T = B.torso, neck = at(T);
+  const shL = at(T - 2.6, shX, -B.shW), shR = at(T - 2.6, shX, B.shW), hiL = at(-2.5, hipX, -B.hipJ), hiR = at(-2.5, hipX, B.hipJ);
+  // limb directions
+  const w3 = (a, h) => { const A = rad(a), H = rad(h), k = Math.sin(A), sd = k * Math.sin(H), fw = k * Math.cos(H); return [X[0] * sd + F[0] * fw, Math.cos(A), X[2] * sd + F[2] * fw]; };
+  const flat3 = (a, l, back) => { const d = dir(a), k = Math.min(1, l), z = Math.sqrt(1 - k * k) * (back ? -1 : 1); return [d[0] * l, d[1] * l, z]; };
+  const limb = (root, L, l1, l2, isLeg, i) => {
+    const d1 = flat ? flat3(L[0], L[2] ?? 1, L[4]) : w3(L[0], L[1]), d2 = flat ? flat3(L[1], L[3] ?? 1, L[4] || isLeg) : w3(L[2], L[3]);
+    const a = v3(root, d1, R(l1)), b = v3(a, d2, R(l2));
+    let d3; // hand or foot
+    if (!isLeg) d3 = flat && L[5] != null ? flat3(L[5], 1) : d2;
+    else if (flat) d3 = flat3(L[5] ?? (L[1] + (i ? 1 : -1) * 28), 1);
+    else if (d2[1] > 0.45) { const sp = (i ? 1 : -1) * 0.22; d3 = [F[0] * 0.95 + X[0] * sp, 0.2 + 0.62 * Math.max(0, F[2]), F[2] * 0.95 + X[2] * sp]; } // standing: toes the way the body faces
+    else d3 = v3(d2.map(v => v * 0.75), F, 0.6);
+    const bias = flat && L[4] ? -14 : 0;
+    return { root, a, b, c: v3(b, d3, R(isLeg ? 5.4 : 5)), bias, i };
   };
-  const far = i => tn > 0.3 ? i === 1 : tn < -0.3 ? i === 0 : false; // 0 = picture-left limb
-  const arms = [limb(shL, f.la, B.upper, B.fore), limb(shR, f.ra, B.upper, B.fore)];
-  const legs = [limb(hipL, f.ll, B.thigh, B.shin), limb(hipR, f.rl, B.thigh, B.shin)];
-  arms.forEach((A, i) => { A.i = i; if (Math.abs(tn) > 0.55 && far(i) && A.L[4] == null) A.behind = true; });
-  legs.forEach((A, i) => { A.i = i; });
-  const R = v => v * s;
-  // rounded shading: each limb gets a light-to-shadow gradient across its width (light from upper left),
-  // and parts further from the camera are a little darker
-  const defs = [];
-  const shade = (hex, k) => '#' + [1, 3, 5].map(i => Math.round(clamp01(parseInt(hex.slice(i, i + 2), 16) / 255 * k) * 255).toString(16).padStart(2, '0')).join('');
-  const grad = (a, b, r, depth) => {
-    const id = uid + 'g' + (gN++), m = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2], L = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
-    let n = [-(b[1] - a[1]) / L, (b[0] - a[0]) / L];
-    if (n[0] * -0.6 + n[1] * -0.8 < 0) n = [-n[0], -n[1]]; // n points toward the light
-    const p0 = add(m, n, r * 1.1), p1 = add(m, n, -r * 1.1);
-    defs.push(`<linearGradient id="${id}" gradientUnits="userSpaceOnUse" x1="${f1(p0[0])}" y1="${f1(p0[1])}" x2="${f1(p1[0])}" y2="${f1(p1[1])}">` +
-      `<stop offset="0" stop-color="${shade(col.fill, 0.86 * depth)}"/><stop offset=".28" stop-color="${shade(col.fill, 1.1 * depth)}"/>` +
-      `<stop offset=".62" stop-color="${shade(col.fill, 0.92 * depth)}"/><stop offset="1" stop-color="${shade(col.fill, 0.6 * depth)}"/></linearGradient>`);
-    return `url(#${id})`;
-  };
-  const partG = (d, a, b, r, depth = 1) => `<path d="${d}" fill="${grad(a, b, r, depth)}" stroke="${shade(col.line, depth)}" stroke-width="${f1(0.42 * s)}" filter="url(#${uid}L)"/>`;
-  const part = (d, depth = 1) => `<path d="${d}" fill="${shade(col.fill, depth)}" stroke="${shade(col.line, depth)}" stroke-width="${f1(0.42 * s)}" filter="url(#${uid}L)"/>`;
-  // depth: limbs behind the body are darker; limbs reaching toward the camera (shorter on screen) a touch brighter and thicker
-  const depthOf = (L, i) => (L[4] ? 0.78 : 1) * (far(i) ? 0.86 : 1) * (((L[2] ?? 1) < 0.9 || (L[3] ?? 1) < 0.9) ? 1.06 : 1);
-  const armSVG = A => {
-    const hDir = A.L[5] ?? A.L[1], dp = depthOf(A.L, A.i), th = (A.L[3] ?? 1) < 0.9 ? 1.08 : 1;
-    const hEnd = add(A.b, dir(hDir), R(5.2));
-    const hand = limbPath(A.b, hEnd, R(B.hand), R(B.hand * 1.12), R(B.hand * 0.8), 0.5);
-    return partG(limbPath(A.root, A.a, R(B.ua[0]), R(B.ua[1]), R(B.ua[2]), 0.3), A.root, A.a, R(B.ua[1]), dp) +
-           partG(limbPath(A.a, A.b, R(B.fa[0] * th), R(B.fa[1] * th), R(B.fa[2] * th), 0.3), A.a, A.b, R(B.fa[1]), dp) + partG(hand, A.b, hEnd, R(B.hand), dp);
-  };
-  const legSVG = (Lg, side, farLeg) => {
-    const fd = Lg.L[5] ?? (Lg.L[1] + side * 28), dp = depthOf(Lg.L, Lg.i) * (farLeg ? 0.9 : 1);
-    const toe = add(Lg.b, dir(fd), R(5.2 * ((Lg.L[3] ?? 1) < .5 ? 0.6 : 1)));
-    return partG(limbPath(Lg.root, Lg.a, R(B.th[0]), R(B.th[1]), R(B.th[2]), 0.25), Lg.root, Lg.a, R(B.th[1]), dp) +
-           partG(limbPath(Lg.a, Lg.b, R(B.sn[0]), R(B.sn[1]), R(B.sn[2]), 0.3), Lg.a, Lg.b, R(B.sn[1]), dp) +
-           part(limbPath(add(Lg.b, dir(fd), R(-0.5)), toe, R(B.foot * 0.95), R(B.foot), R(B.foot * 0.85), 0.5), dp * 0.95);
-  };
+  const arms = [limb(shL, flat ? f.la : f.al, B.upper, B.fore, false, 0), limb(shR, flat ? f.ra : f.ar, B.upper, B.fore, false, 1)];
+  const legs = [limb(hiL, f.ll, B.thigh, B.shin, true, 0), limb(hiR, flat ? f.rl : f.lr, B.thigh, B.shin, true, 1)];
+  if (f.legFront) legs[f.legFront === 'l' ? 0 : 1].bias += 6;
+  // head
+  const [hT, hN, hR] = flat ? [f.turn ? 0 : clamp((f.h || 0) * 0.6, -14, 14), 0, 0] : (f.head || [0, 0, 0]);
+  const hy = yaw + rad(hT), tilt = flat ? (f.h || 0) : -(hR || 0);
+  const hu = roll(up, -tilt), nod = rad(hN || 0), face0 = flat && f.away ? [0, 0, -1] : [Math.sin(hy), 0, Math.cos(hy)];
+  const headUp = v3(hu.map(v => v * Math.cos(nod)), face0, Math.sin(nod)), face = v3(face0.map(v => v * Math.cos(nod)), hu, -Math.sin(nod));
+  const neckTop = v3(neck, headUp, R(3.2)), headC = v3(v3(neckTop, headUp, R(B.head[1] * 0.86)), face, R(0.9));
+  if (acc && acc.joints) { acc.joints.push({ al: arms[0], ar: arms[1], ll: legs[0], lr: legs[1], x: pel[0] }); return ''; }
   if (acc) {
-    const r = B.head[1] * s;
-    acc.push([headC[0] - r, headC[1] - r], [headC[0] + r, headC[1] + r], shL, shR, hipL, hipR);
+    const r = R(B.head[1]);
+    acc.push([headC[0] - r, headC[1] - r], [headC[0] + r, headC[1] + r], shL, shR, hiL, hiR);
     for (const A of arms.concat(legs)) acc.push(A.a, A.b);
-    for (const [Lg, sd] of [[legs[0], -1], [legs[1], 1]]) acc.push(add(Lg.b, dir(Lg.L[5] ?? (Lg.L[1] + sd * 28)), R(5.2)), [Lg.b[0], Lg.b[1] + R(3)]);
+    for (const A of legs) acc.push(A.c, [A.b[0], A.b[1] + R(3)]);
     return '';
   }
-  const back = arms.filter(a => a.behind).map(armSVG).join('');
-  const front = arms.filter(a => !a.behind).map(armSVG).join('');
-  const backLegs = legs.map((l, i) => [l, i ? 1 : -1]).filter(([l]) => l.behind);
-  let frontLegs = legs.map((l, i) => [l, i ? 1 : -1]).filter(([l]) => !l.behind);
-  if (f.legFront === 'l') frontLegs = frontLegs.reverse();
-  // torso and head: radial light from the upper left
-  const tg = uid + 'g' + (gN++), hg = uid + 'g' + (gN++);
-  const tc = add(add(neck, up, -B.torso * s * 0.35), perp, -B.shW * s * 0.35), hc = [headC[0] - R(B.head[0]) * 0.4, headC[1] - R(B.head[1]) * 0.45];
-  const radial = (id, c, r) => `<radialGradient id="${id}" gradientUnits="userSpaceOnUse" cx="${f1(c[0])}" cy="${f1(c[1])}" r="${f1(r)}">` +
-    `<stop offset="0" stop-color="${shade(col.fill, 1.12)}"/><stop offset=".55" stop-color="${col.fill}"/><stop offset="1" stop-color="${shade(col.fill, 0.66)}"/></radialGradient>`;
-  defs.push(radial(tg, tc, B.torso * s * 0.95), radial(hg, hc, R(B.head[1]) * 1.9));
-  // what's in front casts a soft shadow on what's behind it
-  const lay = body => `<g filter="url(#${uid}S)">${body}</g>`;
-  const legsSVG = frontLegs.map(([l, sd], i) => legSVG(l, sd, frontLegs.length > 1 && i === 0 && !!f.legFront)).join('');
-  const backLegsSVG = backLegs.map(([l, sd]) => legSVG(l, sd, true)).join('');
-  return `<defs>${defs.join('')}</defs>` + back + backLegsSVG + legsSVG +
-    lay(part(limbPath(add(neck, up, -2 * s), neckTop, R(B.neckR), R(B.neckR * 0.95), R(B.neckR * 0.9), 0.5), 0.9) +
-    `<path d="${torso}" fill="url(#${tg})" stroke="${col.line}" stroke-width="${f1(0.42 * s)}" filter="url(#${uid}L)"/>` +
-    `<path d="${egg(headC, R(B.head[0]), R(B.head[1]), T + (f.h || 0) - 180)}" fill="url(#${hg})" stroke="${col.line}" stroke-width="${f1(0.42 * s)}" filter="url(#${uid}L)"/>` +
-    (Math.abs(tn) > 0.22 ? (() => { // a nose shows which way the face points
-      const hp = [-headDir[1], headDir[0]], nc = add(add(headC, hp, tn * R(B.head[0]) * 0.92), headDir, -R(B.head[1]) * 0.08);
-      return `<ellipse cx="${f1(nc[0])}" cy="${f1(nc[1])}" rx="${f1(R(1.05))}" ry="${f1(R(1.6))}" transform="rotate(${f1(-(T + (f.h || 0) - 180))} ${f1(nc[0])} ${f1(nc[1])})" fill="${shade(col.fill, 1.02)}" stroke="${col.line}" stroke-width="${f1(0.36 * s)}" filter="url(#${uid}L)"/>`;
-    })() : '')) +
-    (front ? lay(front) : '');
+  const defs = [], parts = [], k01 = v => Math.max(0, Math.min(1, v));
+  const shade = (hex, k) => '#' + [1, 3, 5].map(i => Math.round(k01(parseInt(hex.slice(i, i + 2), 16) / 255 * k) * 255).toString(16).padStart(2, '0')).join('');
+  const depth = z => 1 + clamp(z / R(95), -0.24, 0.08); // further away: a little darker
+  const sw = f1(0.42 * s);
+  const seg = (a, b, r0, r1, r2, bulge, dp) => { // light to shadow across the limb, light from the upper left
+    const id = uid + 'g' + (gN++), m = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2], L = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
+    let n = [-(b[1] - a[1]) / L, (b[0] - a[0]) / L]; if (n[0] * -0.6 + n[1] * -0.8 < 0) n = [-n[0], -n[1]];
+    const p0 = add(m, n, r1 * 1.1), p1 = add(m, n, -r1 * 1.1);
+    defs.push(`<linearGradient id="${id}" gradientUnits="userSpaceOnUse" x1="${f1(p0[0])}" y1="${f1(p0[1])}" x2="${f1(p1[0])}" y2="${f1(p1[1])}"><stop offset="0" stop-color="${shade(col.fill, 0.86 * dp)}"/><stop offset=".28" stop-color="${shade(col.fill, 1.1 * dp)}"/><stop offset=".62" stop-color="${shade(col.fill, 0.92 * dp)}"/><stop offset="1" stop-color="${shade(col.fill, 0.6 * dp)}"/></linearGradient>`);
+    return `<path d="${limbPath(a, b, r0, r1, r2, bulge)}" fill="url(#${id})" stroke="${shade(col.line, dp)}" stroke-width="${sw}" filter="url(#${uid}L)"/>`;
+  };
+  const near = z => 1 + clamp(z / R(160), -0.08, 0.14); // closer to the camera: a little bigger
+  const zm = (p, q) => (p[2] + q[2]) / 2 - pel[2];
+  for (const A of arms) {
+    const z1 = zm(A.root, A.a) + A.bias, z2 = zm(A.a, A.b) + A.bias, n1 = near(z1), n2 = near(z2), lift = Math.abs(F[2]) > 0.5 && !A.bias && z1 > -R(5) ? R(4) : 0;
+    parts.push([z1 + lift, seg(A.root, A.a, R(B.ua[0]) * n1, R(B.ua[1]) * n1, R(B.ua[2]) * n1, 0.3, depth(z1)), 1]);
+    parts.push([z2 + (A.bias ? 0 : R(z2 > -R(3) ? 4.5 : 0)), seg(A.a, A.b, R(B.fa[0]) * n2, R(B.fa[1]) * n2, R(B.fa[2]) * n2, 0.3, depth(z2)) + seg(A.b, A.c, R(B.hand) * n2, R(B.hand * 1.12) * n2, R(B.hand * 0.8) * n2, 0.5, depth(z2)), 1]);
+  }
+  for (const A of legs) {
+    const z1 = zm(A.root, A.a) + A.bias, z2 = zm(A.a, A.b) + A.bias, n1 = near(z1), n2 = near(z2);
+    parts.push([z2 - R(1.6), seg(A.b, A.c, R(B.foot * 0.95), R(B.foot), R(B.foot * 0.8), 0.5, depth(z2) * 0.95) + seg(A.a, A.b, R(B.sn[0]) * n2, R(B.sn[1]) * n2, R(B.sn[2]) * n2, 0.3, depth(z2))]);
+    parts.push([z1 - R(Math.abs(F[2]) > 0.5 ? 1.5 : 0.5), seg(A.root, A.a, R(B.th[0]) * n1, R(B.th[1]) * n1, R(B.th[2]) * n1, 0.25, depth(z1))]);
+  }
+  // torso: elliptical sections, so the outline is right from every side (chest forward, seat back)
+  const cY = Math.abs(F[2]), sY = Math.abs(F[0]), px = [-up[1], up[0]], pl = Math.hypot(...px) || 1, perp = [px[0] / pl, px[1] / pl];
+  const sec = (k, ax, w, d, fw) => { const c = at(k, [0, 0, 0], 0, fw), e = Math.hypot(w * cY, d * sY), t = ax === hipX ? f.hip || 0 : ax === shX ? f.sh || 0 : ((f.hip || 0) + (f.sh || 0)) / 2, q = rot(perp, t); return [add(c, q, -R(e)), add(c, q, R(e))]; };
+  const rows = [
+    sec(T + 0.6, shX, B.neckR * 1.05, B.neckR, -0.2), sec(T - 0.4, shX, B.shW * 0.72, 3.1, -0.3), sec(T - 2.6, shX, B.shW * 1.08, 4.1, 0),
+    sec(T - 8.5, shX, B.chest, fem ? 5.9 : 5.7, fem ? 1.5 : 0.8), sec(T * 0.4, midX, B.waist, fem ? 4.1 : 4.9, 0),
+    sec(1.2, hipX, B.hipW, fem ? 6.3 : 5.5, fem ? -1.5 : -0.9), sec(-3.4, hipX, B.hipW * 0.82, 5, -1)];
+  const torso = smooth([...rows.map(r => r[0]), at(-5.2), ...rows.slice().reverse().map(r => r[1])]);
+  const tg = uid + 'g' + (gN++), hg = uid + 'g' + (gN++), rg = uid + 'g' + (gN++);
+  const radial = (id, c, r, h, hi) => `<radialGradient id="${id}" gradientUnits="userSpaceOnUse" cx="${f1(c[0])}" cy="${f1(c[1])}" r="${f1(r)}"><stop offset="0" stop-color="${shade(h, hi)}"/><stop offset=".55" stop-color="${h}"/><stop offset="1" stop-color="${shade(h, 0.66)}"/></radialGradient>`;
+  const hc = [headC[0] - R(B.head[0]) * 0.4, headC[1] - R(B.head[1]) * 0.45], hair = HAIR[f.c || f.g || 'm'];
+  defs.push(radial(tg, at(T * 0.65, shX, -B.shW * 0.35 * Math.sign(F[2] || 1)), R(T * 0.95), col.fill, 1.12), radial(hg, hc, R(B.head[1]) * 1.9, col.fill, 1.12), radial(rg, hc, R(B.head[1]) * 1.7, hair, 1.35));
+  parts.push([0, seg(at(T - 2), neckTop, R(B.neckR), R(B.neckR * 0.95), R(B.neckR * 0.9), 0.5, 0.88) + `<path d="${torso}" fill="url(#${tg})" stroke="${col.line}" stroke-width="${sw}" filter="url(#${uid}L)"/>`, 1]);
+  // head: an egg, a cap of hair at the back and top, and a nose on the side the face is on
+  const hs = Math.abs(face0[0]), hw = R(B.head[0] * (1 + 0.14 * hs)), hh = R(B.head[1]), ang = Math.atan2(headUp[0], -headUp[1]) * 180 / Math.PI;
+  const E = (c, a, b, fill, line) => `<ellipse cx="${f1(c[0])}" cy="${f1(c[1])}" rx="${f1(a)}" ry="${f1(b)}" transform="rotate(${f1(ang)} ${f1(c[0])} ${f1(c[1])})" fill="${fill}"${line ? ` stroke="${line}" stroke-width="${sw}"` : ''} filter="url(#${uid}L)"/>`;
+  const head = `<path d="${egg(headC, hw, hh, -ang)}" fill="url(#${hg})" stroke="${col.line}" stroke-width="${sw}" filter="url(#${uid}L)"/>`;
+  const back = v3(v3(headC, face, -R(2)), headUp, R(1.5)), hfill = `url(#${rg})`, hl = shade(hair, 0.8);
+  const cap = E(back, hw * 1.05, hh * 0.93, hfill, hl);
+  const tail = fem ? `<path d="${limbPath(v3(back, face, -R(1.2)), v3(v3(back, headUp, -R(12.5)), face, -R(2.4)), R(3.6), R(3.4), R(1.1), 0.4)}" fill="${hfill}" stroke="${hl}" stroke-width="${sw}" filter="url(#${uid}L)"/>` : '';
+  let hd;
+  if (face0[2] < -0.25) hd = head + cap + tail; // seen from behind
+  else {
+    const nose = v3(v3(headC, face, R(B.head[0] * (1 + 0.14 * hs)) * 0.98), headUp, -R(0.7));
+    // a fringe: the part of the hair cap that shows above the forehead
+    const cid = uid + 'c' + (gN++), fr = v3(v3(headC, headUp, R(5.7)), face, -R(1.6 + 2.6 * hs));
+    defs.push(`<clipPath id="${cid}"><path d="${egg(headC, hw * 1.03, hh * 1.03, -ang)}"/></clipPath>`);
+    hd = tail + cap + head + `<g clip-path="url(#${cid})">${E(fr, hw * 1.12, hh * 0.62, hfill)}</g>` + E(nose, R(1), R(1.45), shade(col.fill, 1.03), shade(col.line, 1.05));
+  }
+  parts.push([R(face0[2] < -0.25 ? 2 : 1), hd, 1]);
+  parts.sort((a, b) => a[0] - b[0]);
+  return `<defs>${defs.join('')}</defs>` + parts.map(p => p[2] ? `<g filter="url(#${uid}S)">${p[1]}</g>` : p[1]).join('');
 }
 let gN = 0;
 const clamp01 = v => Math.max(0, Math.min(1, v));
 
 // a mirrored pose built from mirrored joints, so the lighting still comes from the upper left
 const negL = L => L && [-L[0], -L[1], ...L.slice(2, 5)].concat(L.length > 5 ? [-L[5]] : []);
+const neg3 = L => [L[0], -L[1], L[2], -L[3]];
 function mirrorPose(pose) {
   return { ...pose, wallR: pose.wall, wall: undefined,
     steps: pose.steps && pose.steps.map(([a, b, y]) => [100 - b, 100 - a, y]),
     door: pose.door && [100 - pose.door[1], 100 - pose.door[0], pose.door[2]],
     bench: pose.bench && [100 - pose.bench[1], 100 - pose.bench[0], pose.bench[2]],
     seat: pose.seat && [100 - pose.seat[1], 100 - pose.seat[0], pose.seat[2]],
-    figs: pose.figs.map(f => ({ ...f, x: 100 - f.x, t: -(f.t ?? 180), h: -(f.h || 0), sh: -(f.sh || 0), hip: -(f.hip || 0), turn: -(f.turn || 0),
+    figs: pose.figs.map(f => f.yaw != null ? { ...f, x: 100 - f.x, yaw: -f.yaw, lean: -(f.lean || 0), sh: -(f.sh || 0), hip: -(f.hip || 0), head: f.head && [-f.head[0], f.head[1], -(f.head[2] || 0)],
+      al: neg3(f.ar), ar: neg3(f.al), ll: neg3(f.lr), lr: neg3(f.ll) } : ({ ...f, x: 100 - f.x, t: -(f.t ?? 180), h: -(f.h || 0), sh: -(f.sh || 0), hip: -(f.hip || 0), turn: -(f.turn || 0),
       la: negL(f.ra), ra: negL(f.la), ll: negL(f.rl), rl: negL(f.ll), legFront: f.legFront === 'l' ? 'r' : f.legFront === 'r' ? 'l' : f.legFront })) };
 }
 let uidN = 0;
@@ -213,6 +224,12 @@ function poseBounds(pose) {
     boundsCache.set(pose.id, { x0: Math.min(...xs), x1: Math.max(...xs), y0: Math.min(...ys), y1: Math.max(...ys) });
   }
   return boundsCache.get(pose.id);
+}
+/** Screen directions of every limb: [{ x, al: [upper, lower], … }] with [dx, dy] per part, one entry per person. */
+function poseLimbs(pose, flip = false) {
+  const acc = { joints: [] }; (flip ? mirrorPose(pose) : pose).figs.forEach(f => figure(f, 'b', acc));
+  const d = (a, b) => [b[0] - a[0], b[1] - a[1]];
+  return acc.joints.map(j => Object.fromEntries([['x', j.x], ...['al', 'ar', 'll', 'lr'].map(k => [k, [d(j[k].root, j[k].a), d(j[k].a, j[k].b)]])])).sort((a, b) => a.x - b.x);
 }
 const urlCache = new Map();
 function poseURL(pose, flip = false) {
@@ -350,8 +367,8 @@ const POSES = [
     M(28, 81, { s: .95, t: 186, h: -8, turn: .5, la: [-6, 18, 1, .85], ra: [16, 58], ll: [4, 2], rl: [22, 10] }),
     W(72, 83, { s: .92, t: 174, h: 8, turn: -.5, la: [-20, -58], ra: [6, -14], ll: [-20, -8], rl: [-4, -2] })] },
   { id: 'c-benchback', name: 'Bench from behind', tags: ['couples', 'bench', 'sitting'], fit: 'bench', bench: [6, 94, 82], figs: [
-    M(40, 97, { s: .98, h: 10, la: [-14, 6], ra: [60, 86, .7, .5], ll: [-8, -2, .3, .9], rl: [8, 2, .3, .9] }),
-    W(59, 98, { s: .95, t: 186, h: -24, la: [-8, 10], ra: [12, -6], ll: [-6, 2, .3, .9], rl: [8, -2, .3, .9] })] },
+    M(40, 97, { away: 1, s: .98, h: 10, la: [-14, 6], ra: [60, 86, .7, .5], ll: [-8, -2, .3, .9], rl: [8, 2, .3, .9] }),
+    W(59, 98, { away: 1, s: .95, t: 186, h: -24, la: [-8, 10], ra: [12, -6], ll: [-6, 2, .3, .9], rl: [8, -2, .3, .9] })] },
   { id: 'c-reach', name: 'Reach across the bench', tags: ['couples', 'bench', 'sitting'], seat: [3, 97, 101], figs: [
     sitM(21, 98, { s: .84, h: 16, ra: [80, 92], la: [-14, 10] }),
     sitW(79, 98, { s: .84, h: -16, la: [-80, -92], ra: [12, -12] })] },
@@ -365,12 +382,12 @@ const POSES = [
   { id: 'm-flatwall', name: 'Back on the wall, look off', tags: ['men', 'scene', 'flatwall'], fit: 'flatwall', figs: [
     M(50, 81, { h: -18, la: [-14, 28, 1, .85], ra: [14, -28, 1, .85], ll: [-16, -8, .62, .74], rl: [3, 1], legFront: 'l' })] },
   // ===== Looking at the view
-  { id: 'w-view', name: 'Gaze at the view', tags: ['women', 'view'], figs: [W(50, 81, { hip: 5, h: 10, la: [-16, 6], ra: [148, -138, 1, .8], ll: [-2, 1], rl: [10, -6] })] },
-  { id: 'm-view', name: 'Take in the view', tags: ['men', 'view'], figs: [M(50, 81, { h: 8, la: [-34, 34, 1, .9], ra: [12, 4], ll: [-8, -3], rl: [9, 3] })] },
+  { id: 'w-view', name: 'Gaze at the view', tags: ['women', 'view', 'back'], figs: [W(50, 81, { away: 1, hip: 5, h: 10, la: [-16, 6], ra: [148, -138, 1, .8], ll: [-2, 1], rl: [10, -6] })] },
+  { id: 'm-view', name: 'Take in the view', tags: ['men', 'view', 'back'], figs: [M(50, 81, { away: 1, h: 8, la: [-34, 34, 1, .9], ra: [12, 4], ll: [-8, -3], rl: [9, 3] })] },
   { id: 'f-summit', name: 'Made it to the top', tags: ['men', 'view', 'fun'], figs: [M(50, 81, { la: [-142, -156], ra: [142, 156], ll: [-13, -8], rl: [13, 8] })] },
   { id: 'c-view', name: 'Watch the view together', tags: ['couples', 'view'], figs: [
-    M(40, 81, { s: .96, h: 8, la: [-12, -4], ra: [46, 82, .75, .55] }),
-    W(59, 83, { s: .93, t: 185, h: -22, la: [-14, 26, 1, .8], ra: [12, 2], ll: [-4, 0], rl: [7, -4] })] },
+    M(40, 81, { away: 1, s: .96, h: 8, la: [-12, -4], ra: [46, 82, .75, .55] }),
+    W(59, 83, { away: 1, s: .93, t: 185, h: -22, la: [-14, 26, 1, .8], ra: [12, 2], ll: [-4, 0], rl: [7, -4] })] },
   { id: 'c-follow', name: 'Follow me', tags: ['couples', 'view', 'fun'], figs: [
     M(20, 79, { s: .86, h: 12, la: [-16, -8], ra: [36, 50], ll: [-12, -4], rl: [10, 22, 1, .9] }),
     W(75, 82, { s: .96, t: 183, h: -24, la: [-28, -46], ra: [22, 30], ll: [-10, -22, 1, .9], rl: [12, 4] })] },
@@ -378,6 +395,45 @@ const POSES = [
     M(48, 82, { s: .98, h: 6, la: [-52, 125, .8, .75], ra: [52, -125, .8, .75], ll: [-9, -3], rl: [9, 3] }),
     W(52, 57, { s: .86, t: 186, h: 20, la: [-32, 6, .9, .9], ra: [32, -6, .9, .9], ll: [-10, -4, .9, .9, 1], rl: [14, -60, .85, .8, 1] })] },
   { id: 's-laugh', name: 'Caught laughing', tags: ['selfie', 'men'], figs: [M(50, 86, { h: 8, la: [-132, -160, .6, .45], ra: [36, -145, .75, 1] })] },
+  // ===== From every side: built in 3D after poses people really use (walking past, facing each other, seen from behind)
+  { id: 'w3-pass', name: 'Walk past, side on', tags: ['women', 'standing', 'side'], figs: [{ g: 'f', x: 50, y: 82, yaw: -84, bend: 3, al: [24, 180, 12, 180], ar: [24, 0, 40, 0], ll: [27, 0, 16, 0], lr: [20, 180, 42, 180] }] },
+  { id: 'm3-pass', name: 'Stride past', tags: ['men', 'standing', 'side'], figs: [{ g: 'm', x: 50, y: 82, yaw: 80, bend: 5, al: [26, 0, 72, 0], ar: [22, 180, 8, 180], ll: [18, 180, 40, 180], lr: [30, 0, 16, 0] }] },
+  { id: 'w3-profile', name: 'Side profile, chin up', tags: ['women', 'standing', 'side'], figs: [{ g: 'f', x: 50, y: 81, yaw: 88, bend: -3, head: [0, -12, 0], al: [14, 180, 10, 0], ar: [16, 180, 14, 0], ll: [4, 180, 8, 180], lr: [14, 0, 6, 180] }] },
+  { id: 'w3-over', name: 'Look over the shoulder', tags: ['women', 'standing', 'back'], figs: [{ g: 'f', x: 50, y: 81, yaw: 152, hip: 4, head: [-74, 0, 4], al: [12, -90, 8, 0], ar: [38, 90, 36, -70], ll: [4, 180, 6, 180], lr: [12, 0, 8, 180] }] },
+  { id: 'm3-away', name: 'Walk away, look back', tags: ['men', 'standing', 'back'], figs: [{ g: 'm', x: 50, y: 81, yaw: 165, head: [-62, 0, 0], al: [20, 0, 34, 0], ar: [20, 180, 10, 180], ll: [16, 180, 40, 180], lr: [22, 0, 10, 0] }] },
+  { id: 'w3-hat', name: 'From behind, hand on hat', tags: ['women', 'back', 'view'], figs: [{ g: 'f', x: 50, y: 81, yaw: 180, hip: 5, head: [0, -6, 4], al: [10, -90, 6, -90], ar: [116, 82, 150, -92], ll: [5, -90, 2, -90], lr: [8, 60, 6, 180] }] },
+  { id: 'm3-backpockets', name: 'From behind, hands in pockets', tags: ['men', 'back', 'view'], figs: [{ g: 'm', x: 50, y: 81, yaw: 180, head: [18, -4, 0], al: [26, -100, 26, 70], ar: [26, 100, 26, -70], ll: [9, -90, 4, -90], lr: [9, 90, 4, 90] }] },
+  { id: 'm3-handsback', name: 'Hands behind the back', tags: ['men', 'standing', 'side'], figs: [{ g: 'm', x: 50, y: 81, yaw: 36, head: [18, 0, 0], al: [26, 215, 34, 110], ar: [26, 145, 34, -110], ll: [5, 180, 6, 180], lr: [12, 20, 4, 180] }] },
+  { id: 'm3-aside', name: 'Weight on one leg, look aside', tags: ['men', 'standing', 'side'], figs: [{ g: 'm', x: 50, y: 81, yaw: 22, hip: -4, sh: 3, head: [58, 4, 0], al: [20, -80, 30, 40], ar: [12, 90, 16, 0], ll: [6, -60, 3, 180], lr: [20, 40, 6, 60] }] },
+  { id: 'm3-armhead', name: 'Hand behind the head', tags: ['men', 'standing', 'side'], figs: [{ g: 'm', x: 50, y: 81, yaw: -16, lean: 2, head: [-14, 0, 5], al: [22, -90, 30, 40], ar: [122, 86, 146, -100], ll: [10, -90, 4, -90], lr: [8, 70, 6, 180] }] },
+  { id: 'm3-chair', name: 'Side on a chair', tags: ['men', 'sitting', 'side', 'bench'], seat: [20, 58, 99], figs: [{ g: 'm', x: 40, y: 96, yaw: 72, bend: -6, head: [-44, 0, 0], al: [62, 185, 40, 60], ar: [34, 30, 74, 0], ll: [84, -14, 8, 180], lr: [78, 30, 14, 0] }] },
+  { id: 'w3-kneehug', name: 'Side on a ledge, knee up', tags: ['women', 'sitting', 'side', 'scene'], seat: [10, 76, 108], figs: [{ g: 'f', x: 32, y: 105, yaw: 80, bend: 6, head: [-34, 4, 0], al: [58, -8, 62, 12], ar: [56, 8, 64, -10], ll: [82, -6, 80, 0], lr: [128, 0, 36, 180] }] },
+  { id: 'w3-wallside', name: 'Back on the wall, side view', tags: ['women', 'scene', 'side'], fit: 'wall', wall: 41, figs: [{ g: 'f', x: 50, y: 82, yaw: 86, bend: -4, head: [-24, -8, 0], al: [16, 172, 14, 20], ar: [18, 172, 20, 20], ll: [10, 0, 2, 0], lr: [44, 0, 50, 180] }] },
+  { id: 'm3-wallside', name: 'Lean back, look out', tags: ['men', 'scene', 'side'], fit: 'wall', wall: 40, figs: [{ g: 'm', x: 50, y: 82, yaw: 84, bend: -5, head: [-14, 0, 0], al: [24, 160, 40, 30], ar: [24, 160, 44, 20], ll: [12, 0, 4, 0], lr: [48, 0, 48, 180] }] },
+  { id: 'c3-backs', name: 'Back to back, side on', tags: ['couples', 'standing', 'side'], figs: [
+    { g: 'f', x: 42, y: 83, s: .94, yaw: -88, bend: -3, head: [0, -10, 0], al: [8, 180, 14, 0], ar: [8, 180, 14, 0], ll: [8, 0, 2, 180], lr: [3, 180, 5, 180] },
+    { g: 'm', x: 56, y: 81, s: .97, yaw: 88, bend: -3, head: [0, -4, 0], al: [8, 180, 22, 0], ar: [10, 170, 24, 0], ll: [3, 180, 5, 180], lr: [10, 0, 2, 180] }] },
+  { id: 'c3-behind', name: 'Arms around, from behind', tags: ['couples', 'back', 'view'], figs: [
+    { g: 'm', x: 58, y: 81, s: .97, yaw: 180, lean: -2, head: [8, 0, -8], al: [14, -90, 8, 0], ar: [46, 100, 40, 150], ll: [8, -90, 3, -90], lr: [6, 90, 3, 90] },
+    { g: 'f', x: 41, y: 83, s: .92, z: -2, yaw: 180, lean: 5, head: [-6, 0, 22], al: [44, -100, 48, 170], ar: [12, 90, 8, 0], ll: [5, -90, 3, -90], lr: [7, 80, 3, 90] }] },
+  { id: 'c3-noses', name: 'Nose to nose', tags: ['couples', 'standing', 'side'], figs: [
+    { g: 'm', x: 38, y: 81, s: .97, yaw: 82, bend: 3, head: [0, 14, 0], al: [36, 14, 76, 48], ar: [38, -6, 74, -48], ll: [6, 180, 5, 180], lr: [9, 0, 3, 180] },
+    { g: 'f', x: 60, y: 83, s: .95, yaw: -82, bend: 2, head: [0, -14, 0], al: [66, 0, 104, 52], ar: [60, 0, 110, -52], ll: [6, 0, 4, 180], lr: [6, 180, 8, 180] }] },
+  { id: 'c3-tiptoe', name: 'Tiptoe kiss', tags: ['couples', 'standing', 'side', 'fun'], figs: [
+    { g: 'm', x: 38, y: 81, s: .97, yaw: 80, bend: 4, head: [0, 16, 0], al: [40, 12, 70, 50], ar: [44, -8, 66, -50], ll: [8, 180, 6, 180], lr: [9, 0, 3, 180] },
+    { g: 'f', x: 59, y: 80, s: .95, yaw: -82, bend: 7, head: [0, -16, 0], al: [100, 0, 112, 58], ar: [98, 0, 114, -58], ll: [2, 180, 6, 180], lr: [10, 180, 88, 180] }] },
+  { id: 'c3-temple', name: 'Head on the shoulder, ankles crossed', tags: ['couples', 'standing', 'side'], figs: [
+    { g: 'm', x: 60, y: 81, s: .97, yaw: -18, head: [-24, 10, -8], al: [30, -60, 52, 30], ar: [26, 95, 28, -40], ll: [6, -90, 3, -90], lr: [14, 60, 4, 60] },
+    { g: 'f', x: 41, y: 83, s: .93, yaw: 34, lean: 6, head: [0, 4, 20], al: [20, 10, 78, 40], ar: [24, 30, 70, 20], ll: [10, 60, 12, 90], lr: [4, -80, 10, -90] }] },
+  { id: 'c3-stroll', name: 'Arm around, walking', tags: ['couples', 'standing', 'side'], figs: [
+    { g: 'm', x: 58, y: 81, s: .97, yaw: -14, head: [-34, 10, -8], al: [74, -82, 46, 30], ar: [18, 160, 10, 0], ll: [18, 0, 6, 180], lr: [14, 180, 34, 180] },
+    { g: 'f', x: 41, y: 83, s: .92, z: 3, yaw: 12, head: [18, -4, 10], al: [16, 150, 14, 0], ar: [30, 60, 40, 60], ll: [16, 180, 38, 180], lr: [16, 0, 5, 180] }] },
+  { id: 'c3-spinlift', name: 'Lift and spin', tags: ['couples', 'fun', 'side'], figs: [
+    { g: 'm', x: 40, y: 82, s: .97, yaw: 78, bend: -6, head: [0, -18, 0], al: [76, 8, 92, 55], ar: [74, -8, 94, -55], ll: [14, 180, 8, 180], lr: [14, 0, 2, 0] },
+    { g: 'f', x: 60, y: 62, s: .92, yaw: -84, bend: 16, head: [0, 10, 0], al: [84, 4, 70, 55], ar: [80, -4, 74, -55], ll: [12, 180, 74, 180], lr: [6, 180, 88, 180] }] },
+  { id: 'c3-lead', name: 'Lead the way', tags: ['couples', 'view', 'back', 'fun'], figs: [
+    { g: 'f', x: 32, y: 78, s: .84, yaw: 172, head: [-70, 0, 4], al: [44, -96, 52, -110], ar: [18, 100, 24, 0], ll: [18, 0, 8, 180], lr: [14, 180, 40, 180] },
+    { g: 'm', x: 72, y: 82, s: .98, yaw: 196, head: [0, 0, 0], al: [16, -170, 8, 0], ar: [34, 62, 56, 60], ll: [18, 180, 40, 180], lr: [18, 0, 6, 180] }] },
   // ===== Friends
   { id: 'g-trio', name: 'Shoulder to shoulder', tags: ['friends', 'standing'], figs: [
     W(22, 84, { s: .88, ra: [70, 100], la: [-8, -4] }),
@@ -400,12 +456,20 @@ const POSES = [
   { id: 'f-star', name: 'Star jump', tags: ['fun', 'women'], figs: [W(50, 72, { la: [-128, -130], ra: [128, 130], ll: [-28, -30], rl: [28, 30] })] }
 ];
 
-const CATS = [['all', 'All'], ['ideas', '✦ Photo ideas'], ['fav', '♥ Favourites'], ['women', 'Women'], ['men', 'Men'], ['couples', 'Couples'], ['friends', 'Friends'], ['photo', 'From photos'], ['scene', 'Lean & sit'], ['view', 'Views'], ['stairs', 'Stairs'], ['door', 'Doorways'], ['bench', 'Benches'], ['sitting', 'Sitting'], ['selfie', 'Selfie'], ['fun', 'Fun']];
+const CATS = [['all', 'All'], ['ideas', '✦ Photo ideas'], ['fav', '♥ Favourites'], ['mine', 'My poses'], ['women', 'Women'], ['men', 'Men'], ['couples', 'Couples'], ['friends', 'Friends'], ['photo', 'From photos'], ['scene', 'Lean & sit'], ['side', 'From the side'], ['back', 'From behind'], ['view', 'Views'], ['stairs', 'Stairs'], ['door', 'Doorways'], ['bench', 'Benches'], ['sitting', 'Sitting'], ['selfie', 'Selfie'], ['fun', 'Fun']];
 // ---------- poses traced from real photos (poses-photo.js): figures come without a position,
 // so stand them in the box, feet on the ground, and give seated ones a seat
 function boundsOf(figs) {
   const acc = []; figs.forEach(f => figure(f, 'b', acc));
   return { x0: Math.min(...acc.map(p => p[0])), x1: Math.max(...acc.map(p => p[0])), y0: Math.min(...acc.map(p => p[1])), y1: Math.max(...acc.map(p => p[1])) };
+}
+/** Fit a pose in the 100 × 133 box: not too big, in the middle, feet on the ground. */
+function placeFigs(pose) {
+  let b = boundsOf(pose.figs); const k = Math.min(122 / (b.y1 - b.y0), 92 / (b.x1 - b.x0), 1.25);
+  pose.figs.forEach(f => { f.s = (f.s ?? 1) * k; f.x *= k; f.y *= k; });
+  b = boundsOf(pose.figs); const dx = 50 - (b.x0 + b.x1) / 2, dy = 129.5 - b.y1;
+  pose.figs.forEach(f => { f.x = f1(f.x + dx); f.y = f1(f.y + dy); f.s = f1(f.s); });
+  return pose;
 }
 const CAT_TAG = { women: 'women', men: 'men', couples: 'couples' }, seenNames = {};
 for (const [cat, list] of Object.entries(window.SIGHTLINE_PHOTO_POSES || {})) list.forEach((q, i) => {
@@ -422,5 +486,5 @@ for (const [cat, list] of Object.entries(window.SIGHTLINE_PHOTO_POSES || {})) li
 });
 // what a pose needs from the scene: 'wall', 'ledge' (anything with a seat) or 'rail'
 POSES.forEach(p => { if (!p.fit && p.seat) p.fit = 'ledge'; });
-window.SightlinePoses = { POSES, CATS, poseSVG, poseURL, poseBounds };
+window.SightlinePoses = { POSES, CATS, poseSVG, poseURL, poseBounds, poseLimbs, placeFigs };
 })();

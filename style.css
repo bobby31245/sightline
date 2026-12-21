@@ -1,15 +1,16 @@
 :root {
-  --y: #ffd60a;
+  --y: #ffcf3f;
   --g: #30d158;
-  --mute: #9a9aa0;
-  --card: #1c1c1e;
-  --card2: #2c2c2e;
+  --mute: #9aa0ab;
+  --bg: #0a0b0e;
+  --card: #16181d;
+  --card2: #262a31;
   --line: rgba(255,255,255,.14);
   color-scheme: dark;
 }
 * { box-sizing: border-box; min-width: 0; -webkit-tap-highlight-color: transparent; }
 html, body {
-  margin: 0; height: 100%; background: #000; color: #fff;
+  margin: 0; height: 100%; background: var(--bg); color: #fff;
   font: 16px/1.4 -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, sans-serif;
   overflow: hidden; overscroll-behavior: none;
   -webkit-user-select: none; user-select: none; -webkit-touch-callout: none;
@@ -42,7 +43,7 @@ svg { display: block; }
 .pill { height: 44px; padding: 0 20px; border-radius: 22px; font-weight: 600; font-size: 15px; display: inline-flex; align-items: center; gap: 6px; }
 .pill.dark { background: var(--card2); }
 .pill.yellow { background: var(--y); color: #000; }
-.btn { width: 100%; max-width: 340px; height: 54px; border-radius: 27px; font-size: 17px; font-weight: 600; }
+.btn { width: 100%; max-width: 340px; height: 54px; border-radius: 16px; font-size: 17px; font-weight: 600; }
 .btn.primary { background: var(--y); color: #000; }
 .btn.ghost { background: rgba(255,255,255,.1); }
 
@@ -211,7 +212,7 @@ input[type=range]::-moz-range-thumb { width: 26px; height: 26px; border-radius: 
 .catRow button { flex: none; height: 36px; padding: 0 15px; border-radius: 18px; background: var(--card); font-size: 14px; font-weight: 600; color: #d1d1d6; }
 .catRow button.on { background: #fff; color: #000; }
 #poseGrid { flex: 1; min-height: 0; overflow-y: auto; display: grid; grid-auto-rows: max-content; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; padding: 0 14px 20px; align-content: start; }
-.poseCard { position: relative; display: block; border-radius: 16px; background: linear-gradient(#f7eef2, #efdfe6); color: #1c1c1e; text-align: left; padding: 0 0 10px; }
+.poseCard { position: relative; display: block; border-radius: 16px; background: radial-gradient(120% 70% at 50% 28%, #fbfaf8, #e4e3e1); color: #17191e; overflow: hidden; text-align: left; padding: 0 0 10px; }
 .poseCard img { width: 100%; aspect-ratio: 3 / 4; height: auto; display: block; }
 .poseCard b { display: block; font-size: 14px; padding: 0 12px; }
 .poseCard small { display: block; font-size: 12px; color: #6d6a70; padding: 1px 12px 0; }
@@ -221,6 +222,23 @@ input[type=range]::-moz-range-thumb { width: 26px; height: 26px; border-radius: 
 .fav.on i { color: #e5484d; }
 .poseCard.idea small { line-height: 1.35; padding-top: 3px; }
 .poseCard.idea img { border-radius: 16px 16px 0 0; margin-bottom: 9px; }
+#advice { position: absolute; left: 50%; top: 10px; transform: translateX(-50%); z-index: 2; display: flex; align-items: stretch; width: max-content; max-width: calc(100% - 20px); border-radius: 16px; background: rgba(12,13,17,.86); overflow: hidden; }
+#adviceGo { min-height: 44px; padding: 5px 6px 5px 16px; text-align: left; line-height: 1.25; }
+#adviceGo b { display: block; font-size: 12px; font-weight: 600; color: #aeaeb2; }
+#adviceGo span { font-size: 14px; font-weight: 600; color: #fff; }
+#ideaBtn, #exBtn { width: 44px; display: grid; place-items: center; color: var(--y); }
+#ideaBtn svg, #exBtn svg { width: 22px; height: 22px; }
+#exBtn { color: #d1d1d6; }
+#angle { position: absolute; left: 50%; top: 62px; transform: translateX(-50%); z-index: 2; display: flex; align-items: center; gap: 7px; width: max-content; max-width: calc(100% - 24px); padding: 6px 13px 6px 9px; border-radius: 16px; background: rgba(16,17,20,.72); font-size: 13px; line-height: 1.3; color: #ffe58a; pointer-events: none; }
+#angle svg { width: 18px; height: 18px; flex: none; }
+#angle.ok { color: #9be8b1; }
+#sheetCard .linkBtn { display: block; padding: 14px 18px; margin: 0 0 8px; border-radius: 14px; background: var(--card2); color: #fff; font-weight: 600; text-decoration: none; }
+#match { position: absolute; left: 10px; top: 10px; z-index: 2; display: flex; align-items: center; gap: 8px; padding: 7px 14px 7px 8px; border-radius: 20px; background: rgba(16,17,20,.82); font-size: 13px; }
+#match i { width: 22px; height: 22px; border-radius: 50%; background: conic-gradient(var(--y) calc(var(--p) * 1%), rgba(255,255,255,.2) 0); -webkit-mask: radial-gradient(circle, transparent 6.5px, #000 7px); mask: radial-gradient(circle, transparent 6.5px, #000 7px); }
+#match b { font-variant-numeric: tabular-nums; }
+#match.ok i { background: var(--g); }
+#match span { color: #d1d1d6; }
+#ideaTip:not([hidden]) ~ #advice, #ideaTip { z-index: 3; }
 #ideaTip { position: absolute; left: 8px; right: 8px; top: 8px; z-index: 3; display: flex; align-items: flex-start; gap: 6px; padding: 9px 4px 9px 13px; border-radius: 14px; background: rgba(20,20,22,.8); }
 #ideaTip p { margin: 0; flex: 1; font-size: 13px; line-height: 1.35; color: #e5e5ea; }
 #ideaTip b { display: block; color: var(--y); }
@@ -288,3 +306,30 @@ input[type=range]::-moz-range-thumb { width: 26px; height: 26px; border-radius: 
 #guideLine line { stroke: var(--y); stroke-width: 2; stroke-dasharray: 3 6; stroke-linecap: round; opacity: .85; }
 #zoomBar .sep { width: 1px; height: 18px; background: rgba(255,255,255,.3); margin: 0 2px; align-self: center; }
 #zoomBar .camSwitch svg { width: 18px; height: 18px; display: block; margin: auto; }
+
+/* copy a pose from a photo */
+.copyRow { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; width: 100%; }
+.sheetCard .copyRow img { width: 100%; max-width: none; height: 34vh; max-height: none; object-fit: contain; border-radius: 12px; background: #0d0d0f; }
+.segRow { display: flex; gap: 8px; flex-wrap: wrap; justify-content: center; }
+.segRow button { min-height: 44px; padding: 0 18px; border-radius: 22px; background: var(--card2); color: #fff; font-weight: 600; }
+#poseCopy { min-height: 40px; margin-left: 10px; padding: 0 14px; font-size: 14px; }
+.fav.del { right: auto; left: 6px; }
+.linkTxt { min-height: 44px; color: var(--y); font-size: 14px; font-weight: 600; }
+
+/* ---------- finish: quiet surfaces, one accent colour, the picture gets the attention */
+h1 { letter-spacing: -.025em; }
+h2, h3 { letter-spacing: -.012em; }
+button:active { transform: scale(.97); }
+button, .pill { transition: transform .12s ease, background-color .15s ease, color .15s ease; }
+button:focus-visible, a:focus-visible { outline: 2px solid var(--y); outline-offset: 2px; }
+.startInner .hero { border-radius: 22px; }
+.poseCard { box-shadow: 0 1px 0 rgba(255,255,255,.06); }
+.poseCard img { transform: scale(.94); }
+.poseCard.idea img { transform: none; }
+.poseCard small { color: #63666e; }
+.catRow button { border-radius: 12px; }
+.sheetCard .btn[data-ok]:not(.danger), #exCopy { background: var(--y); color: #111; }
+#sheetCard .linkBtn { width: 100%; max-width: 340px; margin: 0; text-align: center; }
+@media (prefers-reduced-motion: reduce) { button, .pill { transition: none; } button:active { transform: none; } }
+#vf.posing #live .cand:not(.spot) { opacity: 0; pointer-events: none; } /* one thing at a time: a pose on screen hides the crop ideas */
+#poseCopy { background: var(--card2); }
