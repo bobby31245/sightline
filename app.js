@@ -1095,7 +1095,7 @@ function drawMatch() {
 $('#advice').addEventListener('pointerdown', e => e.stopPropagation());
 $('#adviceGo').onclick = () => {
   const a = S.advice; if (!a) return;
-  if (a.kind === 'group') { poseCat = 'friends'; openPoses(); return; }
+  if (a.kind === 'group') { openPoses('friends'); return; }
   if (a.kind === 'view') { const el = liveEl.querySelector('.cand.shot') || liveEl.querySelector('.cand.detail'); if (el) el.click(); else scan(); setShown($('#advice'), false); return; }
   const el = [...liveEl.querySelectorAll('.spot')].find(s => { const c = S.live.cands.find(c => String(c.id) === s.dataset.id); return c && c.kind === a.kind; });
   if (el) el.click();
@@ -1510,7 +1510,7 @@ async function copyPose(file) {
         const done = () => { x(); URL.revokeObjectURL(url); };
         c.querySelectorAll('[data-g]').forEach(b => { b.onclick = () => { const i = +b.dataset.g; sex[i] = sex[i] === 'f' ? 'm' : 'f'; draw(); }; });
         const two = c.querySelector('[data-two]');
-        if (two) two.onclick = () => { done(); poseCat = 'couples'; if (S.screen === 'poses') renderPoses(); else openPoses(); toast('People who hold each other tight can look like one person. Pick the couple pose that comes closest.', 4200); };
+        if (two) two.onclick = () => { done(); openPoses('couples'); toast('People who hold each other tight can look like one person. Pick the couple pose that comes closest.', 4200); };
         c.querySelector('[data-no]').onclick = done; $('#sheet').onclick = e => { if (e.target.id === 'sheet') done(); };
         c.querySelector('[data-ok]').onclick = async () => {
           done(); POSES.push(pose); saveMine(); poseCat = 'mine';
@@ -1524,9 +1524,22 @@ async function copyPose(file) {
 }
 $('#poseFile').onchange = e => { const f = e.target.files[0]; e.target.value = ''; copyPose(f); };
 $('#poseCopy').onclick = () => $('#poseFile').click();
-function openPoses() { show('poses'); renderPoses(); }
+/* the first tab holds poses for the place in view; couples come first when two people are in view */
+function hereList() {
+  if (!S.scene) return [];
+  const solo = Coach.posesFor(S.scene, 'solo', 'f'), two = Coach.posesFor(S.scene, 'couple'), ids = S.people === 2 ? two.concat(solo) : solo.slice(0, 3).concat(two.slice(0, 3), solo.slice(3), two.slice(3));
+  return [...new Set(ids)].map(id => POSES.find(p => p.id === id)).filter(Boolean);
+}
+let hereKey = '';
+function openPoses(cat) {
+  if (cat) poseCat = cat;
+  else if (S.scene && S.scene.key !== hereKey) poseCat = 'here'; // a new place: start there, after that keep what you picked
+  else if (!S.scene && S.people === 2 && hereKey !== '2') poseCat = 'couples';
+  if (S.scene) hereKey = S.scene.key; else { if (poseCat === 'here') poseCat = 'all'; if (S.people === 2) hereKey = '2'; }
+  show('poses'); renderPoses(); $('#poseGrid').scrollTop = 0; $('#poseCats').scrollLeft = 0;
+}
 function renderPoses() {
-  $('#poseCats').innerHTML = CATS.map(([k, n]) => `<button data-cat="${k}" class="${poseCat === k ? 'on' : ''}">${n}</button>`).join('');
+  $('#poseCats').innerHTML = (S.scene ? [['here', 'Here: ' + S.scene.name]] : []).concat(CATS).map(([k, n]) => `<button data-cat="${k}" class="${poseCat === k ? 'on' : ''}">${n}</button>`).join('');
   $('#poses h2').textContent = poseCat === 'ideas' ? 'Photo ideas' : 'Poses';
   if (poseCat === 'ideas') {
     $('#poseGrid').innerHTML = IDEAS.map(i => `<button class="poseCard idea" data-idea="${i.id}">
@@ -1534,7 +1547,7 @@ function renderPoses() {
     $('#poseEmpty').hidden = true; $('#poseCount').textContent = `${IDEAS.length} ideas`;
     return;
   }
-  const list = POSES.filter(p => poseCat === 'all' || (poseCat === 'fav' ? favs.has(p.id) : p.tags.includes(poseCat)));
+  const list = poseCat === 'here' ? hereList() : POSES.filter(p => poseCat === 'all' || (poseCat === 'fav' ? favs.has(p.id) : p.tags.includes(poseCat)));
   const who = p => p.figs.length > 2 ? `${p.figs.length} people` : p.figs.length === 2 ? 'Two people' : (p.figs[0].g === 'f' ? 'Woman' : 'Man');
   $('#poseGrid').innerHTML = list.map(p => `<button class="poseCard${S.pose?.id === p.id ? ' on' : ''}" data-pose="${p.id}">
       <img src="${poseURL(p)}" alt="" loading="lazy" draggable="false"><b>${p.name}</b><small>${who(p)}</small>
@@ -1608,8 +1621,8 @@ async function applyIdea(id) {
 }
 $('#ideaTip').addEventListener('pointerdown', e => e.stopPropagation());
 $('#ideaTip button').onclick = endIdea;
-$('#poseBtn').onclick = openPoses;
-$('#poseOpen').onclick = openPoses;
+$('#poseBtn').onclick = () => openPoses();
+$('#poseOpen').onclick = () => openPoses();
 $('#poseClear').onclick = clearPose;
 $('#poseFlip').onclick = () => { if (S.pose) { S.pose.flip = !S.pose.flip; placePose(); } };
 $('#poseOpacity').addEventListener('input', e => { if (S.pose) { S.pose.op = +e.target.value; placePose(); store.set('poseOp', S.pose.op); } });

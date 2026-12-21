@@ -498,6 +498,19 @@ const POSES = [
   { id: 'c3-runaway', name: 'Run off, arms wide', tags: ['couples', 'standing', 'back', 'view', 'fun'], figs: [
     { g: 'm', x: 34, y: 88, s: .84, yaw: 170, bend: 6, al: [18, -88, 26, -90], ar: [96, 92, 104, 90], ll: [30, 0, 40, 180], lr: [16, 180, 62, 180] },
     { g: 'f', x: 68, y: 89.5, s: .84, yaw: 190, bend: 6, head: [30, 0, 0], al: [96, -92, 104, -90], ar: [18, 88, 26, 90], ll: [18, 180, 66, 180], lr: [30, 0, 40, 180] }] },
+  { id: 'w3-crouch', name: 'Crouch, arms on the knees', tags: ['women', 'sitting', 'standing'], figs: [{ g: 'f', x: 52, y: 112, s: 1.1, yaw: -42, bend: 14, head: [36, 0, 8], al: [48, -6, 78, 50], ar: [54, 8, 138, -30], ll: [98, -6, 18, 180], lr: [112, 6, 26, 180] }] },
+  { id: 'w3-railspread', name: 'Arms wide on the railing', tags: ['women', 'standing', 'view'], figs: [{ g: 'f', x: 50, y: 82, yaw: -8, hip: 4, sh: -3, head: [40, -6, 8], al: [54, -104, 66, -96], ar: [54, 104, 66, 96], ll: [6, -20, 4, 180], lr: [16, -40, 10, -50] }] },
+  { id: 'm3-slouch', name: 'Slouch in the chair', tags: ['men', 'sitting', 'side', 'cafe', 'scene'], seat: [34, 88, 108], figs: [{ g: 'm', x: 62, y: 105, s: 1.02, yaw: -46, bend: -24, head: [28, 18, 0], al: [30, -40, 60, 20], ar: [120, 60, 150, -130], ll: [74, -16, 30, 0], lr: [82, 10, 44, 8] }] },
+  { id: 'm3-heroside', name: 'Hand on the hip, look past', tags: ['men', 'standing', 'side'], figs: [{ g: 'm', x: 50, y: 81, yaw: -52, bend: -3, head: [-22, -6, 0], al: [14, -70, 18, 0], ar: [40, 128, 72, -46], ll: [12, 0, 6, 0], lr: [14, 150, 12, 180] }] },
+  { id: 'c3-cheekkiss', name: 'Kiss on the cheek, side on', tags: ['couples', 'standing', 'side'], figs: [
+    { g: 'm', x: 38, y: 81, yaw: 78, bend: 3, head: [0, 10, 0], al: [14, 10, 24, 0], ar: [26, 10, 40, 20], ll: [6, 180, 5, 180], lr: [10, 0, 5, 0] },
+    { g: 'f', x: 57, y: 83, yaw: 52, bend: -5, lean: -4, head: [-44, -10, -10], al: [16, -60, 24, 20], ar: [16, 60, 34, 0], ll: [6, 0, 5, 0], lr: [12, 0, 18, 180] }] },
+  { id: 'c3-pull', name: 'Pull each other along', tags: ['couples', 'standing', 'side', 'fun'], figs: [
+    { g: 'm', x: 26, y: 89, s: .84, yaw: 82, bend: -10, head: [-10, 0, 0], al: [20, 180, 30, 180], ar: [74, 0, 84, 0], ll: [24, 0, 10, 0], lr: [8, 0, 24, 180] },
+    { g: 'f', x: 73, y: 90, s: .84, yaw: -78, bend: -12, head: [12, -8, 0], al: [72, 4, 82, 0], ar: [28, 170, 40, 180], ll: [8, 0, 26, 180], lr: [26, 0, 10, 0] }] },
+  { id: 'c3-dance', name: 'Dance in the street', tags: ['couples', 'standing', 'side', 'fun'], figs: [
+    { g: 'm', x: 59, y: 81, yaw: -66, bend: 8, lean: -3, head: [-8, 10, 0], al: [46, 0, 74, 40], ar: [50, 10, 80, -50], ll: [22, 0, 14, 0], lr: [10, 180, 20, 180] },
+    { g: 'f', x: 42, y: 83, yaw: 70, bend: 2, lean: 8, head: [20, -8, 10], al: [104, 10, 112, 70], ar: [100, -12, 110, -70], ll: [22, 180, 24, 180], lr: [10, 180, 20, 180] }] },
   { id: 'c3-backs', name: 'Back to back, side on', tags: ['couples', 'standing', 'side'], figs: [
     { g: 'f', x: 42, y: 83, s: .94, yaw: -88, bend: -3, head: [0, -10, 0], al: [8, 180, 14, 0], ar: [8, 180, 14, 0], ll: [8, 0, 2, 180], lr: [3, 180, 5, 180] },
     { g: 'm', x: 56, y: 81, s: .97, yaw: 88, bend: -3, head: [0, -4, 0], al: [8, 180, 22, 0], ar: [10, 170, 24, 0], ll: [3, 180, 5, 180], lr: [10, 0, 2, 180] }] },
