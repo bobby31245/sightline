@@ -345,3 +345,13 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--y); outline-off
 #live .spot img { transition: opacity .25s; }
 .seatRow { display: flex; gap: 6px; width: 100%; overflow-x: auto; padding: 2px 0; scrollbar-width: none; } .seatRow::-webkit-scrollbar { display: none; }
 .seatRow button { flex: none; min-height: 40px; padding: 0 14px; border-radius: 12px; background: var(--card2); color: #d1d1d6; font-size: 14px; font-weight: 600; } .seatRow button.on { background: #fff; color: #111; }
+#viewMeter { position: absolute; left: 10px; bottom: 62px; z-index: 2; display: flex; align-items: center; gap: 8px; padding: 5px 13px 5px 5px; border-radius: 22px; background: rgba(12,13,17,.8); font-size: 13px; font-weight: 600; max-width: calc(100% - 20px); }
+#viewMeter i { width: 34px; height: 34px; border-radius: 50%; display: grid; place-items: center; font-style: normal; background: radial-gradient(circle, #14161b 12px, transparent 12.5px), conic-gradient(var(--y) calc(var(--p) * 1%), rgba(255,255,255,.18) 0); transition: background .3s; }
+#viewMeter b { font-size: 12px; font-variant-numeric: tabular-nums; }
+#viewMeter.ok i { background: radial-gradient(circle, #14161b 12px, transparent 12.5px), conic-gradient(var(--g) calc(var(--p) * 1%), rgba(255,255,255,.18) 0); }
+#viewMeter.ok span { color: #9be8b1; } #viewMeter.back span { color: var(--y); }
+#compGuide { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 1; opacity: .75; }
+#compGuide path, #compGuide rect { fill: none; stroke: #fff; stroke-width: 1.4; stroke-dasharray: 7 6; vector-effect: non-scaling-stroke; opacity: .7; filter: drop-shadow(0 0 1px rgba(0,0,0,.7)); }
+#compGuide circle { fill: var(--y); opacity: .9; }
+#styleRule { white-space: nowrap; }
+#liveChips { max-width: 100%; overflow-x: auto; scrollbar-width: none; padding: 0 10px; } #liveChips::-webkit-scrollbar { display: none; } #liveChips button { flex: none; }

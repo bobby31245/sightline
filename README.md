@@ -18,6 +18,9 @@ Open the site in Safari, tap **Share**, then **Add to Home Screen**.
 
 - **Knows where you are**: an on-device model recognises 21 kinds of places (such as sunset, sea, mountains, forest, stairs, doorways, streets, cafés, snow, flowers, pools and city views) and suggests poses that suit them; the pose list opens with a tab for the place you're in. It also says whether a view, a solo photo or a couple photo works best there, and counts the people in view.
 - **Finds the photo in the view**: the AI compares many crops and picks the one that looks like a finished photo, in the camera, with ✦ and in the editor. What you see follows the advice: with a view the figures step back, with a person the small details do.
+- **View meter**: a score from 0 to 100 for what you point at. Turn past something nicer and it tells you which way to go back.
+- **Composition styles**: recognises leading lines, symmetry, frames, thirds, reflections, layers and empty space, and adapts the crop, the guide lines and the spot for a person. Tap *Auto style* to pick one yourself.
+- **For anyone**: switch any pose between a man and a woman, and couples to any pair.
 - **Sees the furniture**: a sofa, chair, bench, bed, car, bike or scooter in view gets a pose that sits or leans right on it. The pose cards show your own sofa or chair, cut out of the camera picture. That stays on your phone.
 - **Half in frame and stylish**: close-ups, outfit shots without a face, stepping in from the side, lying down, window seats, mirror selfies, coffee, bags and flowers in the hand, bikes and scooters, dancing, jumping and the pool, each with its own tab.
 - **Copy a pose from a photo**: pick a photo or screenshot, and Sightline turns the person in it, and what they sit on, into a mannequin over your camera, as big and in the same place as in the photo (Poses → *Copy from photo*). Works best with one person who is fully in view; two people who hold each other tight are often seen as one.

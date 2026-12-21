@@ -1,0 +1,35 @@
+"""Trains compose-model.js: which rule of composition a picture follows (leading lines, symmetry, frame in a frame, thirds, reflection, layers, empty space).
+Starts from text descriptions (TinyCLIP) and moves a little toward 96 hand-labelled scenery photos; tested on 48 others. Usage: python tools/compose_train.py <work folder>"""
+import sys,json,numpy as np,onnxruntime as ort
+from PIL import Image; from tokenizers import Tokenizer
+S=sys.argv[1]+'/scenes/'; full=ort.InferenceSession(S+'clip/model_uint8.onnx'); tk=Tokenizer.from_file(S+'clip/tokenizer.json')
+def text(ts):
+    e=[tk.encode(t).ids for t in ts]; L=max(map(len,e)); eot=49407; ids=np.array([x+[eot]*(L-len(x)) for x in e],np.int64); at=np.array([[1]*len(x)+[0]*(L-len(x)) for x in e],np.int64)
+    r=full.run(['text_embeds'],{'input_ids':ids,'attention_mask':at,'pixel_values':np.zeros((1,3,224,224),np.float32)})[0]; return r/np.linalg.norm(r,axis=1,keepdims=True)
+im=ort.InferenceSession(S+'clip/tinyclip_image.onnx'); M=np.array([.48145466,.4578275,.40821073]);D=np.array([.26862954,.26130258,.27577711])
+def img(p):
+    a=Image.open(p).convert('RGB'); w=min(a.width,a.height*.75); h=w/.75; a=a.crop((int((a.width-w)/2),int((a.height-h)/2),int((a.width+w)/2),int((a.height+h)/2))).resize((224,224),Image.LANCZOS)
+    x=((np.asarray(a)/255-M)/D).transpose(2,0,1)[None].astype(np.float32); v=im.run(None,{'pixel_values':x})[0][0]; return v/np.linalg.norm(v)
+lab="0 L S Y|1 L N|2 N L|3 L S|4 L T|5 T N|6 T|7 T|8 T N|9 T|10 Y L|11 Y T|12 Y N|13 Y T|14 L Y|15 L|16 S L F|17 L F|18 S L|19 L|20 S F|21 F T|22 F|23 T|24 S|25 L|26 L|27 L S|28 L|29 L S|30 T L|31 L|32 L|33 L|34 T|35 Y|36 F T|37 -|38 -|39 -|40 T N R|41 L T R|42 L R|43 T L R|44 T|45 S T|46 L|47 L T"
+N=dict(L='lines',S='symmetry',F='frame',T='thirds',R='reflection',Y='layers',N='space'); Y=[[N[c] for c in l.split()[1:] if c!='-'] for l in lab.split('|')]
+d=json.load(open(sys.argv[1]+'/res/compo.json')); K=list(d['o'][0][1]); A=np.array([[s[k] for k in K] for _,s in d['o']]); print('ms %.1f'%d['ms'])
+TX={'lines':['a photo with leading lines going into the distance','a road or path leading the eye to a vanishing point'],'symmetry':['a perfectly symmetrical photo','a symmetrical corridor or facade seen from the front'],'frame':['a view framed by an archway or window','looking through an opening, frame within a frame'],'thirds':['a small subject placed off center in a photo','a boat or tree on one side of the picture'],'reflection':['a mirror reflection in calm water'],'layers':['layers of mountains behind each other','foreground, middle ground and background landscape'],'space':['a minimalist photo with a lot of empty space','a tiny subject under a huge empty sky']}
+W=np.stack([text(TX[k]).mean(0) for k in K]); W/=np.linalg.norm(W,axis=1,keepdims=True); X=np.stack([img(S+u) for u,_ in d['o']]); L=X@W.T*60; L-=L.mean(0); B=np.exp(L-L.max(1,keepdims=True)); B/=B.sum(1,keepdims=True)
+use=[i for i,y in enumerate(Y) if y]
+def rep(n,Q): o=np.argsort(-Q,1); print(n,'eerste keuze goed %.0f%%, in eerste twee %.0f%%'%(100*np.mean([K[o[i,0]] in Y[i] for i in use]),100*np.mean([K[o[i,0]] in Y[i] or K[o[i,1]] in Y[i] for i in use])),{k:'%.2f'%((lambda p,q:(p[:,None]>q[None]).mean()+.5*(p[:,None]==q[None]).mean())(Q[[i for i in use if k in Y[i]],j],Q[[i for i in use if k not in Y[i]],j])) for j,k in enumerate(K)})
+rep('meten  ',A); rep('tekst  ',B); 
+
+tl="0 T Y|1 F T|2 N T|3 L|4 N T|5 Y T|6 N|7 T Y|8 N|9 L|10 T|11 N|12 T|13 T|14 T Y|15 N|16 T Y|17 F|18 N|19 N|20 Y|21 Y N|22 Y|23 R|24 Y|25 N|26 Y|27 Y L|28 Y N|29 Y|30 Y|31 -|32 L S|33 L|34 L|35 N T|36 L|37 L|38 L|39 L|40 S|41 F|42 F|43 F|44 S|45 N F|46 T N|47 F N|48 N|49 N F|50 L|51 L S|52 L|53 F L|54 L|55 L F S|56 S F L|57 F L|58 L|59 L|60 L|61 T|62 L|63 S L|64 L|65 L|66 L|67 T|68 Y|69 -|70 T Y|71 -|72 L|73 -|74 Y|75 T|76 -|77 R S|78 R|79 R T|80 R Y|81 R T N|82 R|83 R L|84 R Y|85 R|86 F R|87 R T|88 T|89 S|90 L|91 T|92 S|93 N|94 L|95 S"
+Yt=[[N[c] for c in l.split()[1:] if c!='-'] for l in tl.split('|')]; U=json.load(open(S+'comp_train.json')); Xt=np.stack([img(S+u) for u in U]); T=np.array([[k in y for k in K] for y in Yt],float); mu=Xt.mean(0)
+def fit(Xa,Ta,l2,it=500):
+    W0=W.T*30; w=np.zeros_like(W0); b=np.log(Ta.mean(0)+.02); X0=Xa-mu
+    for t in range(it): r=1/(1+np.exp(-(X0@(W0+w)+b)))-Ta; w-=6*(X0.T@r/len(Xa)+l2*w); b-=1*r.mean(0)
+    return W0+w,b
+f=np.arange(len(U))%4
+for l2 in(.03,.01,.003,.001):
+    P=np.zeros_like(T)
+    for g in range(4): w,b=fit(Xt[f!=g],T[f!=g],l2); P[f==g]=(Xt[f==g]-mu)@w+b
+    o=np.argsort(-P,1); q=[i for i,y in enumerate(Yt) if y]; print('l2',l2,'zelf gelabeld, buiten training: eerste %.0f%% twee %.0f%%'%(100*np.mean([K[o[i,0]] in Yt[i] for i in q]),100*np.mean([K[o[i,0]] in Yt[i] or K[o[i,1]] in Yt[i] for i in q])))
+l2=float(sys.argv[2]) if len(sys.argv)>2 else .01
+w,b=fit(Xt,T,l2); rep('TEST geleerd (l2 %s)'%l2,1/(1+np.exp(-((X-mu)@w+b)))); b2=b-mu@w
+open('compose-model.js','w',encoding='utf-8',newline='\n').write('// Generated by tools/compose_train.py: which rule of composition a picture follows\nwindow.SIGHTLINE_COMPOSE_MODEL = '+json.dumps({'classes':K,'W':[[round(float(v),2) for v in q] for q in w.T],'b':[round(float(v),2) for v in b2]},separators=(',',':'))+';\n')

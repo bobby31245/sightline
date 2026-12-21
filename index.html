@@ -55,6 +55,7 @@
       <video id="video" playsinline muted autoplay></video>
       <div id="gridLines"></div>
       <div id="poseLayer" hidden></div>
+      <svg id="compGuide" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"></svg>
       <div id="live" hidden></div>
       <div id="liveStatus" hidden><i></i><span>Live · looking…</span></div>
       <div id="scanFx"></div>
@@ -67,6 +68,7 @@
       <div id="poseIdeas" hidden></div>
       <div id="advice" hidden><button id="adviceGo"><b></b><span></span></button><button id="ideaBtn" aria-label="Photo idea for this place"><svg viewBox="0 0 24 24"><path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-3.6 10.8c.7.6 1.1 1.3 1.1 2.2h5c0-.9.4-1.6 1.1-2.2A6 6 0 0 0 12 3z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></button><button id="exBtn" aria-label="See similar photos online"><svg viewBox="0 0 24 24"><rect x="3.500" y="6.500" width="13" height="14" rx="2.500" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M8 3.500h9.500a3 3 0 0 1 3 3V16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></button></div>
       <div id="angle" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="3" width="8" height="18" rx="2" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M3 9l-1.500 3L3 15M21 9l1.500 3L21 15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg><span></span></div>
+      <div id="viewMeter" hidden aria-live="polite"><i><b></b></i><span></span></div>
       <div id="match" hidden><i></i><b></b><span></span></div>
       <div id="ideaTip" hidden><p><b></b><span></span></p><button aria-label="Close this idea">✕</button></div>
       <svg id="guideLine" hidden><line/></svg>
@@ -77,6 +79,7 @@
     <p id="hint">Tap <span class="spark">✦</span> to find a shot in this scene</p>
     <button id="nextIdea" class="chip small" hidden>Next idea</button>
     <div id="liveChips" hidden>
+      <button id="styleRule" aria-label="Composition style">Auto style</button>
       <button data-k="shot">✦ Shots</button><button data-k="detail">◎ Details</button><button data-k="solo">Solo</button><button data-k="couple">Couple</button>
     </div>
   </div>
@@ -86,6 +89,7 @@
     <input type="range" id="poseOpacity" min="10" max="100" value="60" aria-label="Pose visibility">
     <svg class="eye" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12s3.5-6 9-6 9 6 9 6-3.5 6-9 6-9-6-9-6z" fill="none" stroke="currentColor" stroke-width="1.8"/><circle cx="12" cy="12" r="2.8" fill="currentColor"/></svg>
     <button id="exPose" class="icon" aria-label="See similar photos online"><svg viewBox="0 0 24 24"><rect x="3.500" y="6.500" width="13" height="14" rx="2.500" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M8 3.500h9.500a3 3 0 0 1 3 3V16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></button>
+    <button id="poseWho" class="icon" aria-label="Change who is in the pose"><svg viewBox="0 0 24 24"><circle cx="8" cy="7" r="3" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M3 20c0-4 2-6.500 5-6.500M21 20c0-4-2-6.500-5-6.500" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><circle cx="16" cy="7" r="3" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M10 17h4M12.500 15.500L14 17l-1.500 1.500" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
     <button id="poseFlip" class="icon" aria-label="Mirror pose"><svg viewBox="0 0 24 24"><path d="M12 3v18M9 7L4 17h5zM15 7l5 10h-5z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg></button>
     <button id="poseClear" class="icon" aria-label="Remove pose"><svg viewBox="0 0 24 24"><path d="M7 7l10 10M17 7L7 17" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg></button>
   </div>
@@ -181,6 +185,9 @@
 <script src="scene-model.js"></script>
 <script src="place-model.js"></script>
 <script src="who-model.js"></script>
+<script src="beauty-model.js"></script>
+<script src="compose-model.js"></script>
+<script src="compose.js"></script>
 <script src="person-model.js"></script>
 <script src="crop-model.js"></script>
 <script src="scene.js"></script>

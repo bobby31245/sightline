@@ -580,11 +580,12 @@ function findSteps(M) {
  * a calm background behind body and head, standing on a third of the frame,
  * near the bottom, without covering the most eye-catching part of the view.
  */
-function findSpot(M, kind, must = false, centre = false) { // must: the best there is, even if it's busy; centre: symmetric places (doorway, alley)
+function findSpot(M, kind, must = false, centre = false, spot = null) { // must: the best there is, even if it's busy; centre: symmetric places (doorway, alley); spot: what the rule of composition asks for
   const { w, h, IE, IF, meanE, meanF } = M;
   const asp = kind === 'solo' ? 0.36 : 0.74;
   let best = null;
-  for (const hf of [0.48, 0.58, 0.68]) {
+  const wantX = spot && spot.x != null ? spot.x : centre ? 0.5 : null;
+  for (const hf of [0.48, 0.58, 0.68].map(q => q * (spot ? spot.size : 1))) {
     const sh = Math.round(h * hf), sw = Math.round(sh * asp);
     if (sw >= w * 0.8) continue;
     const step = Math.max(2, Math.round(sw * 0.12)), ys = Math.max(2, Math.round(h * 0.035));
@@ -598,9 +599,9 @@ function findSpot(M, kind, must = false, centre = false) { // must: the best the
         const clean = Math.exp(-0.9 * Math.max(0, eUp - 0.35)) * Math.exp(-0.7 * Math.max(0, eHead - 0.3));
         const cover = 1 - 0.45 * clamp(fIn - 1.1, 0, 1);
         const cx = (x + sw / 2) / w;
-        const place = centre ? Math.max(0.1, 1 - Math.abs(cx - 0.5) / 0.22) : Math.max(1 - Math.min(Math.abs(cx - 1 / 3), Math.abs(cx - 2 / 3)) / 0.2, 0.75 * (1 - Math.abs(cx - 0.5) / 0.15), 0.2);
+        const place = wantX != null ? Math.max(0.1, 1 - Math.abs(cx - wantX) / 0.2) : Math.max(1 - Math.min(Math.abs(cx - 1 / 3), Math.abs(cx - 2 / 3)) / 0.2, 0.75 * (1 - Math.abs(cx - 0.5) / 0.15), 0.2);
         const ground = 1 - 0.3 * Math.abs(yb / h - 0.95) / 0.12;
-        const score = clean * cover * (0.55 + 0.45 * place) * ground * (0.85 + 0.15 * hf);
+        const score = clean * cover * (wantX != null && spot ? 0.12 + 0.88 * place : 0.55 + 0.45 * place) * ground * (0.85 + 0.15 * hf);
         if (!best || score > best.score) best = { x, y, w: sw, h: sh, score };
       }
     }
@@ -860,9 +861,15 @@ async function scan() {
   const m0 = motion().slice();
   const img = grabView(V, aw, ah);
   const MA = analyze(img.data, aw, ah);
-  const ideas = bestShots(MA, ratio(), 2, undefined, video, V).map(b => ({ ...b, kind: 'shot' })).concat(bestDetails(MA, ratio(), 2, undefined, video, V).map(b => ({ ...b, kind: 'detail' }))).map(b => ({
+  const ideas = bestShots(MA, ratio(), 4, undefined, video, V).map(b => ({ ...b, kind: 'shot' })).concat(bestDetails(MA, ratio(), 2, undefined, video, V).map(b => ({ ...b, kind: 'detail' }))).map(b => ({
     x: V.x + b.x * V.w / aw, y: V.y + b.y * V.h / ah, w: b.w * V.w / aw, h: b.h * V.w / aw, kind: b.kind, ...describe(MA, b, b.kind)
   }));
+  if (AI && AI.placeState === 'ready') try { // while the scan animation runs: look at the crops themselves
+    const snap = mkCanvas(480, 480 / ratio()); ctx2d(snap).drawImage(video, V.x, V.y, V.w, V.h, 0, 0, snap.width, snap.height);
+    const k = snap.width / V.w, sh = ideas.filter(i => i.kind === 'shot').map(i => Object.assign(i, { cx: (i.x - V.x) * k, cy: (i.y - V.y) * k, cw: i.w * k, ch: i.h * k }));
+    await judgeCrops(snap, sh); for (const i of sh) if (i.rule) { i.name = Comp.RULES[i.rule].name.toLowerCase(); i.tip = Comp.RULES[i.rule].tip; }
+    ideas.splice(0, sh.length, ...sh);
+  } catch (e) { console.warn(e); }
   await sleep(Math.max(0, 950 - (performance.now() - t0)));
   vf.classList.remove('scanning'); scanBtn.classList.remove('busy');
   S.busy = false;
@@ -1034,7 +1041,7 @@ requestAnimationFrame(loop);
 /* =========================================================
    On-device AI: what kind of place is this, who is in view, and how well do they match the pose
    ========================================================= */
-const Coach = window.SightlineCoach, AI = window.SightlineScene;
+const Coach = window.SightlineCoach, AI = window.SightlineScene, Comp = window.SightlineCompose;
 const aiCv = mkCanvas(240, 320);
 S.scene = null; S.people = 0; S.match = null;
 const objCv = mkCanvas(360, 480);
@@ -1081,8 +1088,9 @@ function aiStep(now) {
   }
   if (!placing && S.live.on && !S.sug && now - aiLast > 1100 && (S.speed || 0) < 0.03) { // place
     aiLast = now; placing = true;
-    AI.place(aiFrame()).then(({ places: r, who, seat }) => {
-      placing = false; if (who) { S.who = who; S.whoAt = performance.now(); S.seat = seat; }
+    const mv = motion().slice(), vw = { ...S.view };
+    AI.place(aiFrame()).then(({ places: r, who, seat, beauty, rules }) => {
+      placing = false; if (rules) { const o = Object.fromEntries(rules.map(q => [q.id, q.p])); S.rules = S.rules ? Object.fromEntries(Object.keys(o).map(k => [k, lerp(S.rules[k], o[k], 0.6)])) : o; } if (beauty != null) judgeView(beauty, mv, vw); if (who) { S.who = who; S.whoAt = performance.now(); S.seat = seat; }
       if (!r.length || !S.live.on) return;
       const o = Object.fromEntries(r.map(q => [q.id, q.p]));
       if (o.mirror && !(S.phoneAt && performance.now() - S.phoneAt < 5000)) { const m = 1 - o.mirror; for (const k in o) o[k] = k === 'mirror' ? 0 : o[k] / Math.max(m, 0.05); } // a mirror selfie shows a phone; without one it's just a room
@@ -1090,11 +1098,45 @@ function aiStep(now) {
       const sc = Coach.sceneOf(Object.entries(aiProb).map(([id, p]) => ({ id, p })).sort((a, b) => b.p - a.p)), id = sc ? sc.key : '';
       // two looks in a row that disagree with what is shown (or that agree there is something), then it changes
       sceneHits = id === (S.scene ? S.scene.key : '') ? 0 : sceneHits + 1;
-      if (sceneHits >= 2) { S.scene = sc; sceneHits = 0; S.live.cands = S.live.cands.filter(c => c.kind === 'shot' || c.kind === 'detail'); }
+      if (sceneHits >= (S.scene ? 2 : 1)) { S.scene = sc; sceneHits = 0; S.live.cands = S.live.cands.filter(c => c.kind === 'shot' || c.kind === 'detail'); }
       drawAdvice(); drawAngle();
     }).catch(() => { placing = false; aiLast = performance.now() + 4000; });
   }
 }
+/* composition: the rule the picture follows, or the style picked by hand */
+S.comp = store.get('comp', '');
+function ruleNow() { if (S.comp) return S.comp; if (!S.rules) return ''; const [id, p] = Object.entries(S.rules).sort((x, y) => y[1] - x[1])[0]; return p > 0.4 ? id : ''; }
+const styleBtn = $('#styleRule'), nameStyle = () => { styleBtn.textContent = S.comp ? Comp.RULES[S.comp].name : 'Auto style'; styleBtn.classList.toggle('on', !!S.comp); };
+nameStyle();
+styleBtn.onclick = () => { const L = ['', ...Comp.ORDER]; S.comp = L[(L.indexOf(S.comp) + 1) % L.length]; store.set('comp', S.comp); nameStyle(); S.live.best = null; S.live.jobAt = 0; S.live.cands = []; toast(S.comp ? Comp.RULES[S.comp].tip : 'Picks the style that fits the scene', 2600); };
+let guideWas = '';
+function drawCompGuide(M) {
+  const r = S.live.on && !S.sug && !S.pose && !S.people ? ruleNow() : '', g = r ? Comp.guide(r, M) : ''; if (g === guideWas) return; guideWas = g; $('#compGuide').innerHTML = g;
+}
+/** Crops of cv, looked at one by one by TinyCLIP: the most beautiful one that follows the wanted rule comes first. C: rects in cv pixels. */
+async function judgeCrops(cv, C) {
+  for (const c of C) { const v = await AI.clipEmbed(cv, c.cx, c.cy, c.cw, c.ch), R = AI.compose(v); c.rules = R; c.beauty = AI.beauty(v); c.rule = S.comp || (R[0].p > 0.35 ? R[0].id : ''); c.judge = c.beauty + (S.comp ? 1.3 * R.find(q => q.id === S.comp).p : 0.35 * R[0].p); }
+  return C.sort((p, q) => q.judge - p.judge);
+}
+/* the view meter: how beautiful is what you point at, and was it nicer a moment ago? */
+let best = null, viewNow = null;
+function judgeView(b, m, V) {
+  const now = performance.now(); viewNow = viewNow == null || now - S.viewAt > 5000 ? b : lerp(viewNow, b, 0.6); S.viewAt = now; S.viewScore = viewNow;
+  if (!best || now - best.at > 20000 || viewNow > best.b) best = { b: viewNow, m, V, at: now };
+  drawView();
+}
+function drawView() {
+  const el = $('#viewMeter'), on = S.live.on && !S.sug && !S.pose && !S.idea && !S.people && viewNow != null && performance.now() - S.viewAt < 5000; setShown(el, on); if (!on) return;
+  const p = Math.round(viewNow * 100); let t = p >= 78 ? 'Beautiful, take it' : p >= 62 ? 'Nice view' : p >= 45 ? 'Look around a bit' : 'Keep looking', back = '';
+  if (best && best.b - viewNow > 0.12 && best.b > 0.55) { // you passed something nicer: which way back?
+    const R = shifted({ x: best.V.x, y: best.V.y, w: best.V.w, h: best.V.h }, best.m), dx = (R.x + R.w / 2 - S.view.x - S.view.w / 2) / S.view.w, dy = (R.y + R.h / 2 - S.view.y - S.view.h / 2) / S.view.h;
+    if (Math.abs(dx) > 0.18 && Math.abs(dx) >= Math.abs(dy)) back = dx < 0 ? 'left' : 'right'; else if (Math.abs(dy) > 0.18) back = dy < 0 ? 'up' : 'down';
+    if (back) t = { left: '← Nicer back to the left', right: 'Nicer back to the right →', up: '↑ Nicer a bit higher', down: '↓ Nicer a bit lower' }[back];
+  }
+  el.style.setProperty('--p', p); el.classList.toggle('ok', p >= 78); el.classList.toggle('back', !!back);
+  const q = el.querySelector('b'); if (q.textContent !== String(p)) q.textContent = p; if (el.lastChild.textContent !== t) el.lastChild.textContent = t;
+}
+$('#viewMeter').addEventListener('pointerdown', e => e.stopPropagation());
 let angleWas = '', angleHits = 0;
 function drawAngle() {
   const el = $('#angle'), kind = S.pose ? (POSES.find(p => p.id === S.pose.id)?.figs.length > 1 ? 'couple' : 'solo') : S.advice ? S.advice.kind : 'view';
@@ -1111,12 +1153,18 @@ function openExamples() { // the search opens in the browser only when a site is
   $('#exClose').onclick = () => { $('#sheet').hidden = true; };
   $('#exCopy').onclick = () => { $('#sheet').hidden = true; $('#poseFile').click(); };
 }
+$('#poseWho').onclick = () => { // the same pose for a man or a woman; for two people every pair
+  const P = S.pose, p = P && POSES.find(q => q.id === P.id); if (!p || p.figs.length > 2) { toast('This one is for a group'); return; }
+  const own = p.figs.map(f => f.g || 'm').join(''), L = p.figs.length === 1 ? [own, own === 'f' ? 'm' : 'f'] : [own, own[1] + own[0], 'ff', 'mm'].filter((v, i, l) => l.indexOf(v) === i), k = (L.indexOf(P.who || own) + 1) % L.length;
+  P.who = k ? L[k] : ''; placePose(); const n = { f: 'Woman', m: 'Man' }; toast((P.who || own).split('').map(c => n[c]).join(' and '), 1200);
+};
 $('#exBtn').onclick = openExamples; $('#exPose').onclick = openExamples;
 function drawAdvice() {
+  drawView();
   const el = $('#advice'), a = S.live.on && !S.sug && !S.pose && !S.idea ? Coach.advise(S.scene, { people: S.people, ...S.live.quality }) : null;
   S.advice = a; liveEl.dataset.focus = a ? a.kind : ''; setShown(el, !!a); if (!a) return;
   const what = { view: 'zoom in on the view', solo: 'take a solo photo', couple: 'take a couple photo', group: 'take a group photo' }[a.kind];
-  const t1 = S.scene ? S.scene.name : a.why, t2 = 'Best here: ' + what;
+  const t1 = S.scene ? S.scene.name : a.why, t2 = a.kind === 'view' && S.viewScore < 0.4 && performance.now() - S.viewAt < 5000 ? 'A plain view: look around' : 'Best here: ' + what;
   if (el.dataset.t !== t1 + t2) { el.dataset.t = t1 + t2; el.querySelector('b').textContent = t1; el.querySelector('span').textContent = t2; }
   setShown($('#ideaBtn'), !!S.scene);
 }
@@ -1155,7 +1203,7 @@ function liveAnalyze() {
   const M = analyze(grabView(V, aw, ah).data, aw, ah);
   const k = V.w / aw;
   const toS = b => ({ x: V.x + b.x * k, y: V.y + b.y * k, w: b.w * k, h: b.h * k });
-  const found = [];
+  const found = [], rule = ruleNow(); drawCompGuide(M);
   if (AI && AI.canFrame && (L.kinds.shot || L.kinds.detail)) { // the AI rates the proposals one per frame (see rateStep); show its latest pick
     if (!L.job && performance.now() - (L.jobAt || 0) > 1500) {
       const cv = L.jobCv || (L.jobCv = mkCanvas(420, 560)); cv.height = Math.round(420 / ratio()); ctx2d(cv).drawImage(video, V.x, V.y, V.w, V.h, 0, 0, 420, cv.height);
@@ -1202,7 +1250,7 @@ function liveAnalyze() {
         const id = propPoseId(pr.type, kind), bx = placeOnProp(M, pr, id, props.horizon);
         if (bx && visibleShare(bx, { x: 0, y: 0, w: M.w, h: M.h }) > 0.8) { got = { kind, r: toS(bx), poseId: id, flip: bx.flip, prop: pr.type, pa: { pr, w: M.w, h: M.h, hz: props.horizon, bx } }; used = pr; break; }
       }
-      if (!got) { const b = findSpot(M, kind, !!S.advice && S.advice.kind === kind, !!S.scene && ['door', 'alley'].includes(S.scene.id)); if (b) got = { kind, r: toS(b), q: clamp(b.score / 0.7, 0, 1), poseId: S.scene ? spotPoseId(kind) : undefined }; }
+      if (!got) { const b = findSpot(M, kind, !!S.advice && S.advice.kind === kind, !!S.scene && ['door', 'alley'].includes(S.scene.id), rule ? Comp.personSpot(rule, M) : null); if (b) got = { kind, r: toS(b), q: clamp(b.score / 0.7, 0, 1), rule, poseId: S.scene ? spotPoseId(kind) : undefined }; }
       if (got && POSES.find(p => p.id === got.poseId)?.table) { // at a table: close by, cut off by the bottom of the picture
         const hh = V.h * 0.74, ww = hh * (kind === 'solo' ? 0.4 : 0.8), cx = clamp(got.r.x + got.r.w / 2, V.x + V.w * 0.4, V.x + V.w * 0.6);
         got.r = { x: cx - ww / 2, y: V.y + V.h - hh * 0.86, w: ww, h: hh };
@@ -1222,7 +1270,7 @@ function liveAnalyze() {
       best.conf = Math.min(1, best.conf + 0.34); best.hit = true;
       if (f.name) { best.name = f.name; best.tip = f.tip; best.line = f.line; best.ev = f.ev; }
       if (f.pa) best.pa = f.pa; best.thing = f.thing;
-    } else L.cands.push({ id: L.nextId++, kind: f.kind, r: f.r, t0: m, conf: 0.34, hit: true, name: f.name, tip: f.tip, line: f.line, ev: f.ev, poseId: f.poseId, flip: f.flip, prop: f.prop, pa: f.pa, thing: f.thing, step: f.step });
+    } else L.cands.push({ id: L.nextId++, kind: f.kind, r: f.r, t0: m, conf: 0.34, hit: true, name: f.name, tip: f.tip, line: f.line, ev: f.ev, poseId: f.poseId, flip: f.flip, prop: f.prop, pa: f.pa, thing: f.thing, step: f.step, rule: f.rule });
   }
   for (const c of L.cands) if (!c.hit) c.conf -= 0.2;
   L.cands = L.cands.filter(c => c.conf > 0 && L.kinds[c.kind] && !(S.pose && (c.kind === 'solo' || c.kind === 'couple')));
@@ -1232,7 +1280,15 @@ function rateStep() {
   try {
     if (J.i < J.C.length) { rate(J.C[J.i++], J.cv, { x: 0, y: 0, w: J.cv.width, h: J.cv.height }, J.M); return true; }
     const pick = (list, n, kind) => topCrops(list, n).map(b => ({ kind, r: J.toS(b), t0: J.m, ...describe(J.M, b, kind) }));
-    L.best = pick(J.C.filter(c => !c.detail), 2, 'shot').concat(pick(J.C.filter(c => c.detail), 1, 'detail')); L.bestAt = performance.now();
+    const det = pick(J.C.filter(c => c.detail), 1, 'detail'), top = topCrops(J.C.filter(c => !c.detail), AI.placeState === 'ready' ? (S.comp ? 5 : 3) : 2);
+    if (AI.placeState === 'ready' && top.length) { // the worker looks at the best few; meanwhile the picture keeps moving
+      const k = J.cv.width / J.M.w, keep = mkCanvas(J.cv.width, J.cv.height); ctx2d(keep).drawImage(J.cv, 0, 0); L.job = null; L.jobAt = performance.now() + 60000;
+      judgeCrops(keep, top.map(b => Object.assign(b, { cx: b.x * k, cy: b.y * k, cw: b.w * k, ch: b.h * k }))).then(T => {
+        L.best = T.slice(0, 2).map(b => { const d = { kind: 'shot', r: J.toS(b), t0: J.m, ...describe(J.M, b, 'shot') }; if (b.rule) { d.name = Comp.RULES[b.rule].name.toLowerCase(); d.tip = Comp.RULES[b.rule].tip; if (b.rule === 'symmetry' || b.rule === 'frame') d.line = null; } return d; }).concat(det); L.bestAt = L.jobAt = performance.now();
+      }).catch(() => { L.jobAt = performance.now(); });
+      return false;
+    }
+    L.best = pick(J.C.filter(c => !c.detail), 2, 'shot').concat(det); L.bestAt = performance.now();
   } catch (e) { console.warn(e); }
   L.job = null; L.jobAt = performance.now(); return false;
 }
@@ -1294,7 +1350,7 @@ function renderLive() {
       else {
         const id = c.poseId || spotPoseId(c.kind); el.dataset.pose = id;
         el.className = 'spot' + (c.prop ? ' prop' : '');
-        el.innerHTML = `<img src="${poseURL(POSES.find(p => p.id === id), c.flip, !!c.thing)}" alt=""><b>${c.thing ? THING_LABEL[c.thing.kind] : c.step ? 'Sit on the steps' : c.prop ? PROP_LABEL[c.prop] : c.kind === 'solo' ? 'Solo spot' : 'Couple spot'}</b>`;
+        el.innerHTML = `<img src="${poseURL(POSES.find(p => p.id === id), c.flip, !!c.thing)}" alt=""><b>${c.thing ? THING_LABEL[c.thing.kind] : c.step ? 'Sit on the steps' : c.prop ? PROP_LABEL[c.prop] : (c.kind === 'solo' ? 'Solo spot' : 'Couple spot') + (c.rule ? ' · ' + Comp.SHORT[c.rule] : '')}</b>`;
         el.setAttribute('aria-label', c.kind === 'solo' ? 'Place one person here' : 'Place a couple here');
       }
       liveEl.appendChild(el);
@@ -1344,13 +1400,14 @@ liveEl.addEventListener('click', e => {
     S.live.cands = S.live.cands.filter(c => c.kind === 'shot' || c.kind === 'detail');
     if (c.thing) toast('Sit or lean like the figure. Pick another pose in the row below.', 3200);
     else if (c.prop) toast({ wall: 'Lean the shoulder on the wall, like the figure.', ledge: 'Sit on the ledge where the figure sits.', rail: 'Lean on the rail where the hands are.' }[c.prop] + ' Pick another pose in the row below.', 3400);
+    else if (c.rule) toast(`${Comp.RULES[c.rule].name}: ${c.kind === 'solo' ? 'stand' : 'together'} ${Comp.RULES[c.rule].person}. Swipe below for other poses.`, 3400);
     else toast(c.kind === 'solo' ? 'Stand them on the figure. Swipe the row below for other poses.' : 'Put the couple where the figures are. Tap the pose icon to change the pose.', 3200);
   }
 });
 function syncLive() {
   const L = S.live;
   $('#liveBtn').setAttribute('aria-pressed', L.on);
-  document.querySelectorAll('#liveChips button').forEach(b => b.classList.toggle('on', !!L.kinds[b.dataset.k]));
+  document.querySelectorAll('#liveChips button[data-k]').forEach(b => b.classList.toggle('on', !!L.kinds[b.dataset.k]));
   if (!L.on) { L.cands = []; liveEl.innerHTML = ''; setHint(DEFAULT_HINT); }
 }
 $('#liveBtn').onclick = () => {
@@ -1358,6 +1415,7 @@ $('#liveBtn').onclick = () => {
   toast(S.live.on ? 'Live: just point the camera' : 'Live off. Tap ✦ to scan', 1600);
 };
 $('#liveChips').onclick = e => {
+  if (e.target.closest('#styleRule')) return;
   const b = e.target.closest('button'); if (!b) return;
   const k = b.dataset.k; S.live.kinds[k] = !S.live.kinds[k]; store.set('liveKinds', S.live.kinds);
   S.live.cands = S.live.cands.filter(c => S.live.kinds[c.kind]); syncLive();
@@ -1557,7 +1615,7 @@ function placePose() {
   poseLayer.style.width = w + 'px'; poseLayer.style.height = h + 'px';
   poseLayer.style.transform = `translate3d(${P.x * S.vfW - w / 2}px, ${P.y * S.vfH - h / 2}px, 0)`;
   // mirrored poses are drawn mirrored (a CSS flip spoils the lighting filter in some browsers)
-  const img = poseLayer.firstChild, PP = POSES.find(p => p.id === P.id), want = poseURL(PP, P.flip, !!(PP.on && ['mirror', 'pool', 'poolin', 'poolview'].includes(PP.on[0])) || !!(S.poseCtx && S.poseCtx.thing && PP.on && PP.on[0] === S.poseCtx.thing.kind));
+  const img = poseLayer.firstChild, PP = POSES.find(p => p.id === P.id), want = poseURL(PP, P.flip, !!(PP.on && ['mirror', 'pool', 'poolin', 'poolview'].includes(PP.on[0])) || !!(S.poseCtx && S.poseCtx.thing && PP.on && PP.on[0] === S.poseCtx.thing.kind), null, P.who || '');
   if (img && img.getAttribute('src') !== want) img.setAttribute('src', want);
   poseLayer.style.opacity = P.op / 100;
 }

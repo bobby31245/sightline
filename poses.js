@@ -305,10 +305,16 @@ function poseLimbs(pose, flip = false) {
   return acc.joints.map(j => Object.fromEntries([['x', j.x], ...['al', 'ar', 'll', 'lr'].map(k => [k, [d(j[k].root, j[k].a), d(j[k].a, j[k].b)]])])).sort((a, b) => a.x - b.x);
 }
 const urlCache = new Map();
-function poseURL(pose, flip = false, bare = false, cut = null) { // bare: without furniture, because the real one is in view; cut: { id, href, a } a cut-out of the real one to draw instead (a: width / height)
-  const k = pose.id + (flip ? '~' : '') + (bare && pose.on ? '!' : '') + (cut ? '#' + cut.id : '');
+/** The same pose for other people. who: 'f' or 'm' for one person, 'ff', 'mm' or 'fm' for two (from left to right as drawn). */
+function castAs(pose, who) {
+  if (!who) return pose;
+  const seen = {}, figs = pose.figs.map((f, i) => { const g = who[i] || f.g, was = f.g || 'm'; seen[g] = (seen[g] || 0) + 1; const q = { ...f, g }; delete q.c; if (seen[g] > 1) q.c = 'x'; if (g !== was && !pose.on && !pose.frame && f.y > 70 && f.y < 95) q.y = f1(f.y + (g === 'f' ? 1.9 : -1.9) * (f.s ?? 1)); return q; }); // feet stay on the ground
+  return { ...pose, figs };
+}
+function poseURL(pose, flip = false, bare = false, cut = null, who = '') { // bare: without furniture, because the real one is in view; cut: { id, href, a } a cut-out of the real one to draw instead (a: width / height)
+  const k = pose.id + (flip ? '~' : '') + (bare && pose.on ? '!' : '') + (cut ? '#' + cut.id : '') + (who ? '%' + who : '');
   if (!urlCache.has(k)) {
-    let q = pose;
+    pose = castAs(pose, who); let q = pose;
     if (bare && pose.on) q = { ...pose, on: ['none', 0, 0, 0], cut: null };
     else if (cut && pose.on && REAL[pose.on[0]]) { const [kind, a, b, , o] = pose.on, h = REAL[kind][0], w = h * cut.a, m = kind === 'car' ? a + w * 0.42 : (Math.max(a, -4) + Math.min(b, 104)) / 2; if (o !== 'f') q = { ...pose, cut: { href: cut.href, x: m - w / 2, y: 130 - h, w, h } }; }
     urlCache.set(k, 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(poseSVG(q, { size: [600, 798], flip })));
@@ -804,5 +810,5 @@ for (const [from, id, name] of [['w4-sofacheek', 'w4-benchcheek', 'Bench, cheek 
 }
 // what a pose needs from the scene: 'wall', 'ledge' (anything with a seat) or 'rail'
 POSES.forEach(p => { if (!p.fit && p.seat) p.fit = 'ledge'; });
-window.SightlinePoses = { POSES, CATS, poseSVG, poseURL, poseBounds, poseLimbs, placeFigs, objectBox };
+window.SightlinePoses = { POSES, CATS, poseSVG, poseURL, poseBounds, poseLimbs, placeFigs, objectBox, castAs };
 })();

@@ -53,6 +53,10 @@ function withExtra(base, ext) {
   const X = window.SIGHTLINE_EXTRA_MODEL.extra, top = ext[0], k = X.includes(top.id) && top.p > 0.75 ? top.p : 0;
   return base.map(b => ({ id: b.id, p: b.p * (1 - k) })).concat(X.map(id => ({ id, p: k && id === top.id ? k : 0 }))).sort((a, b) => b.p - a.p);
 }
+/** How beautiful a view is, 0..1: ordinary photos sit around .45, the kind people save around .8. v: a TinyCLIP embedding. */
+function beauty(v, M = window.SIGHTLINE_BEAUTY_MODEL) { let z = M.b; for (let i = 0; i < v.length; i++) z += M.w[i] * v[i]; return 1 / (1 + Math.exp(-z)); }
+/** Which rules of composition a picture follows, strongest first: [{ id, p }, …]; more than one can apply. v: a TinyCLIP embedding. */
+const compose = (v, M = window.SIGHTLINE_COMPOSE_MODEL) => M.classes.map((id, i) => { let z = M.b[i]; const w = M.W[i]; for (let k = 0; k < v.length; k++) z += w[k] * v[k]; return { id, p: 1 / (1 + Math.exp(-z)) }; }).sort((a, b) => b.p - a.p);
 /** Where is this, and who is in it: { places: [{ id, p }…], who: [{ id: 'none' | 'solo' | 'couple' | 'group', p }…] or null }. */
 /**
  * Cuts a piece of furniture (or a car, a bike) out of a picture, without the people on it. Loaded only when needed.
@@ -109,7 +113,7 @@ async function seatOf(img, found) {
   return { seat: classify(v, window.SIGHTLINE_SEAT_MODEL), who: classify(v, window.SIGHTLINE_WHO_MODEL), view: classify(v, window.SIGHTLINE_VIEW_MODEL), angle: classify(await clipEmbed(img), window.SIGHTLINE_ANGLE_MODEL) };
 }
 async function place(src) {
-  if (clipState === 'ready' && window.SIGHTLINE_PLACE_MODEL) { const v = await clipEmbed(src); return { places: withExtra(classify(v, window.SIGHTLINE_PLACE_MODEL), classify(v, window.SIGHTLINE_EXTRA_MODEL)), who: classify(v, window.SIGHTLINE_WHO_MODEL), seat: classify(v, window.SIGHTLINE_SEAT_MODEL) }; }
+  if (clipState === 'ready' && window.SIGHTLINE_PLACE_MODEL) { const v = await clipEmbed(src); return { places: withExtra(classify(v, window.SIGHTLINE_PLACE_MODEL), classify(v, window.SIGHTLINE_EXTRA_MODEL)), who: classify(v, window.SIGHTLINE_WHO_MODEL), seat: classify(v, window.SIGHTLINE_SEAT_MODEL), beauty: beauty(v), rules: compose(v) }; }
   return { places: clipState === 'failed' && embedder ? classify(embed(src)) : [], who: null };
 }
 /** How much this part of a picture looks like a photo framed on purpose. Only for comparing crops of the same scene. */
@@ -195,5 +199,5 @@ function photoPeople(img, max = 3) {
   out.sort((a, b) => tall(b) - tall(a));
   return out.filter(o => tall(o) > tall(out[0]) * 0.5).slice(0, max);
 }
-window.SightlineScene = { cutout, seatOf, loadObjects, objects, get canFind() { return !!finder; }, loadPlace, place, clipEmbed, get placeState() { return clipState; }, framing, get canFrame() { return !!embedder && !!window.SIGHTLINE_CROP_MODEL; }, photoPeople, loadFace, facesAt, bodies, bodyCrop, loadScene, loadPose, embed, classify, people, get ready() { return !!embedder; }, get poseReady() { return !!poser; } };
+window.SightlineScene = { beauty, compose, cutout, seatOf, loadObjects, objects, get canFind() { return !!finder; }, loadPlace, place, clipEmbed, get placeState() { return clipState; }, framing, get canFrame() { return !!embedder && !!window.SIGHTLINE_CROP_MODEL; }, photoPeople, loadFace, facesAt, bodies, bodyCrop, loadScene, loadPose, embed, classify, people, get ready() { return !!embedder; }, get poseReady() { return !!poser; } };
 })();
