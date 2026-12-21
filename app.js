@@ -444,7 +444,7 @@ function analyze(px, w, h) {
  * Scores every candidate crop of aspect r (w/h) for composition.
  * Returns up to n crop rects {x,y,w,h,score} in pixel coords of the analysed image.
  */
-function shotsFrom(M, r, n = 3, sizes = [0.3, 0.37, 0.45, 0.53, 0.62, 0.72]) {
+function shotsFrom(M, r, n = 3, sizes = [0.3, 0.37, 0.45, 0.53, 0.62, 0.72], overlap = 0.3) {
   const { w, h, I, IX, IY, IL, IL2, total, meanD } = M;
   const bw = Math.min(w, h * r);
   const TH = [[1 / 3, 1 / 3], [2 / 3, 1 / 3], [1 / 3, 2 / 3], [2 / 3, 2 / 3]];
@@ -479,10 +479,22 @@ function shotsFrom(M, r, n = 3, sizes = [0.3, 0.37, 0.45, 0.53, 0.62, 0.72]) {
   cands.sort((a, b) => b.score - a.score);
   const out = [];
   for (const c of cands) {
-    if (out.every(o => iou(o, c) < 0.3)) out.push(c);
+    if (out.every(o => iou(o, c) < overlap)) out.push(c);
     if (out.length >= n) break;
   }
   return out;
+}
+/**
+ * The n best framed crops: a quick score proposes many, the AI picks the ones that look like finished photos.
+ * src: picture or video, R: the part of it that M covers. Without the AI it's the quick score alone.
+ */
+const PROPOSE = [0.42, 0.5, 0.6, 0.7];
+const crops = (M, r, n, sizes) => shotsFrom(M, r, n, sizes, 0.55);
+function rate(c, src, R, M) { const k = R.w / M.w; c.rank = window.SightlineScene.framing(src, R.x + c.x * k, R.y + c.y * k, c.w * k, c.h * k) + 1.2 * Math.log(c.score + 1e-6); }
+function topCrops(C, n) { const out = []; for (const c of C.sort((a, b) => b.rank - a.rank)) { if (out.every(o => iou(o, c) < 0.4)) out.push(c); if (out.length >= n) break; } return out; }
+function bestShots(M, r, n, sizes, src, R, propose = PROPOSE) {
+  if (!window.SightlineScene?.canFrame) return shotsFrom(M, r, n, sizes);
+  try { const C = crops(M, r, 14, propose); C.forEach(c => rate(c, src, R, M)); return topCrops(C, n); } catch (e) { return shotsFrom(M, r, n, sizes); }
 }
 function findShots(px, w, h, r, n, sizes) { return shotsFrom(analyze(px, w, h), r, n, sizes); }
 
@@ -820,7 +832,7 @@ async function scan() {
   const m0 = motion().slice();
   const img = grabView(V, aw, ah);
   const MA = analyze(img.data, aw, ah);
-  const ideas = shotsFrom(MA, ratio(), 2).map(b => ({ ...b, kind: 'shot' })).concat(detailsFrom(MA, ratio(), 2).map(b => ({ ...b, kind: 'detail' }))).map(b => ({
+  const ideas = bestShots(MA, ratio(), 2, undefined, video, V).map(b => ({ ...b, kind: 'shot' })).concat(detailsFrom(MA, ratio(), 2).map(b => ({ ...b, kind: 'detail' }))).map(b => ({
     x: V.x + b.x * V.w / aw, y: V.y + b.y * V.h / ah, w: b.w * V.w / aw, h: b.h * V.w / aw, kind: b.kind, ...describe(MA, b, b.kind)
   }));
   await sleep(Math.max(0, 950 - (performance.now() - t0)));
@@ -1009,6 +1021,7 @@ function aiFrame() {
 }
 function aiStep(now) {
   if (!AI || S.busy || capturing || S.anim || video.readyState < 2) return;
+  if (S.live.on && !S.sug && rateStep()) return; // one small job per frame keeps the picture smooth
   const two = S.pose && (POSES.find(p => p.id === S.pose.id)?.figs.length || 1) > 1;
   if (AI.poseReady && now - poseLast > (S.pose ? (two ? 900 : 420) : 1300)) { // people
     poseLast = now;
@@ -1058,7 +1071,7 @@ function openExamples() { // the search opens in the browser only when a site is
 $('#exBtn').onclick = openExamples; $('#exPose').onclick = openExamples;
 function drawAdvice() {
   const el = $('#advice'), a = S.live.on && !S.sug && !S.pose && !S.idea ? Coach.advise(S.scene, { people: S.people, ...S.live.quality }) : null;
-  S.advice = a; setShown(el, !!a); if (!a) return;
+  S.advice = a; liveEl.dataset.focus = a ? a.kind : ''; setShown(el, !!a); if (!a) return;
   const what = { view: 'zoom in on the view', solo: 'take a solo photo', couple: 'take a couple photo', group: 'take a group photo' }[a.kind];
   const t1 = S.scene ? S.scene.name : a.why, t2 = 'Best here: ' + what;
   if (el.dataset.t !== t1 + t2) { el.dataset.t = t1 + t2; el.querySelector('b').textContent = t1; el.querySelector('span').textContent = t2; }
@@ -1100,7 +1113,15 @@ function liveAnalyze() {
   const k = V.w / aw;
   const toS = b => ({ x: V.x + b.x * k, y: V.y + b.y * k, w: b.w * k, h: b.h * k });
   const found = [];
-  if (L.kinds.shot) shotsFrom(M, ratio(), 2, [0.38, 0.47, 0.56, 0.66]).forEach(b => found.push({ kind: 'shot', r: toS(b), ...describe(M, b, 'shot') }));
+  if (L.kinds.shot) {
+    if (AI && AI.canFrame) { // the AI rates the proposals one per frame (see rateStep); show its latest pick
+      if (!L.job && performance.now() - (L.jobAt || 0) > 1500) {
+        const cv = L.jobCv || (L.jobCv = mkCanvas(420, 560)); cv.height = Math.round(420 / ratio()); ctx2d(cv).drawImage(video, V.x, V.y, V.w, V.h, 0, 0, 420, cv.height);
+        L.job = { M, m, toS, cv, C: crops(M, ratio(), 10, PROPOSE), i: 0 };
+      }
+      if (L.best && performance.now() - L.bestAt < 6000) for (const b of L.best) found.push({ ...b, r: shifted(b.r, b.t0, m) });
+    } else shotsFrom(M, ratio(), 2, [0.38, 0.47, 0.56, 0.66]).forEach(b => found.push({ kind: 'shot', r: toS(b), ...describe(M, b, 'shot') }));
+  }
   if (L.kinds.detail) detailsFrom(M, ratio(), 1).forEach(b => found.push({ kind: 'detail', r: toS(b), ...describe(M, b, 'detail') }));
   if (!S.pose) {
     const props = (L.kinds.solo || L.kinds.couple) ? findProps(M) : [];
@@ -1133,6 +1154,14 @@ function liveAnalyze() {
   }
   for (const c of L.cands) if (!c.hit) c.conf -= 0.2;
   L.cands = L.cands.filter(c => c.conf > 0 && L.kinds[c.kind] && !(S.pose && (c.kind === 'solo' || c.kind === 'couple')));
+}
+function rateStep() {
+  const L = S.live, J = L.job; if (!J) return false;
+  try {
+    if (J.i < J.C.length) { rate(J.C[J.i++], J.cv, { x: 0, y: 0, w: J.cv.width, h: J.cv.height }, J.M); return true; }
+    L.best = topCrops(J.C, 2).map(b => ({ kind: 'shot', r: J.toS(b), t0: J.m, ...describe(J.M, b, 'shot') })); L.bestAt = performance.now();
+  } catch (e) { console.warn(e); }
+  L.job = null; L.jobAt = performance.now(); return false;
 }
 function spotPoseId(kind) {
   const last = store.get('pose', null), p = last && POSES.find(p => p.id === last);
@@ -1195,6 +1224,7 @@ function renderLive() {
     if (c.kind === 'shot' || c.kind === 'detail') {
       const t = (c.kind === 'shot' ? '✦ ' : '◎ ') + (c.name || c.kind);
       if (el.firstChild.textContent !== t) el.firstChild.textContent = t;
+      if (c.kind === 'shot') el.firstChild.style.top = y < 58 ? Math.min(h - 30, 66 - y) + 'px' : ''; // not under the advice
       drawLine(el.lastChild, c.kind === 'shot' ? c.line : null, w, h);
     }
     if (c.kind === 'solo' || c.kind === 'couple') {
@@ -1748,6 +1778,7 @@ function openEditor(canvas, meta) {
   ED.P = Object.assign(defaults(), ED.meta.adj || {}); ED.committed = clone(ED.P); ED.hist = []; ED.fut = []; ED.ideas = {}; ED.baseKey = '';
   ED.tab = 'looks';
   show('editor');
+  if (AI && !AI.canFrame) AI.loadScene().then(() => { if (ED.P.crop < 0 && ED.tab !== 'crop') ED.ideas = {}; }).catch(() => {}); // better crop ideas once it's there
   rebase();
   renderTabs();
   requestAnimationFrame(() => { fitEdCanvas(); render(); });
@@ -1770,10 +1801,10 @@ function ideasFor(aspect) {
   const c = mkCanvas(aw * 2, ah * 2), x = ctx2d(c); x.imageSmoothingQuality = 'high'; x.drawImage(ED.src, 0, 0, c.width, c.height);
   const c2 = mkCanvas(aw, ah), x2 = ctx2d(c2, true); x2.imageSmoothingQuality = 'high'; x2.drawImage(c, 0, 0, aw, ah);
   const img = x2.getImageData(0, 0, aw, ah);
-  freeCanvas(c); freeCanvas(c2);
   const k = W / aw;
-  const MA = analyze(img.data, aw, ah);
-  return ED.ideas[aspect] = shotsFrom(MA, r, 3, [0.42, 0.5, 0.58, 0.66, 0.75, 0.84]).map(b => ({ ...b, kind: 'shot' }))
+  const MA = analyze(img.data, aw, ah), shots = bestShots(MA, r, 3, [0.42, 0.5, 0.58, 0.66, 0.75, 0.84], c, { x: 0, y: 0, w: c.width, h: c.height }, [0.5, 0.6, 0.72, 0.84]);
+  freeCanvas(c); freeCanvas(c2);
+  return ED.ideas[aspect] = shots.map(b => ({ ...b, kind: 'shot' }))
     .concat(detailsFrom(MA, r, 2, [0.2, 0.26, 0.32, 0.4]).map(b => ({ ...b, kind: 'detail' })))
     .map(b => ({ x: b.x * k, y: b.y * k, w: b.w * k, h: b.h * k, kind: b.kind }));
 }

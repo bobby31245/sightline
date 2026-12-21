@@ -26,6 +26,12 @@ let loadingF;
 const loadFace = () => loadingF || (loadingF = make('FaceDetector', 'blaze_face_short_range.tflite', { minDetectionConfidence: 0.6 }).then(f => facer = f));
 /** 1024 numbers that describe the picture (canvas or image). */
 const embed = src => embedder ? embedder.embed(src).embeddings[0].floatEmbedding : null;
+/** How much this part of a picture looks like a photo framed on purpose. Only for comparing crops of the same scene. */
+const cc = document.createElement('canvas'); cc.width = 240; cc.height = 320;
+function framing(src, x, y, w, h, W = window.SIGHTLINE_CROP_MODEL) {
+  const g = cc.getContext('2d'); g.imageSmoothingQuality = 'high'; g.drawImage(src, x, y, w, h, 0, 0, 240, 320);
+  const f = embed(cc); let s = 0; for (let i = 0; i < f.length; i++) s += W[i] * f[i]; return s;
+}
 /** Probabilities per scene type, best first: [{ id, p }, …]. Types can overlap (a sunset over the sea). */
 function classify(f, M = window.SIGHTLINE_SCENE_MODEL) {
   if (!M || !f) return [];
@@ -94,5 +100,5 @@ function photoPeople(img, max = 3) {
   out.sort((a, b) => tall(b) - tall(a));
   return out.filter(o => tall(o) > tall(out[0]) * 0.5).slice(0, max);
 }
-window.SightlineScene = { photoPeople, loadFace, facesAt, bodies, bodyCrop, loadScene, loadPose, embed, classify, people, get ready() { return !!embedder; }, get poseReady() { return !!poser; } };
+window.SightlineScene = { framing, get canFrame() { return !!embedder && !!window.SIGHTLINE_CROP_MODEL; }, photoPeople, loadFace, facesAt, bodies, bodyCrop, loadScene, loadPose, embed, classify, people, get ready() { return !!embedder; }, get poseReady() { return !!poser; } };
 })();

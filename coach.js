@@ -2,12 +2,13 @@
 /* What to do with the scene in view: which poses suit it, whether a view, solo or couple photo works best,
    and how closely a person matches the mannequin. Pure functions; app.js feeds them. */
 (() => {
+// no rails at sea, sunset or water: the horizon looks just like one
 // solo: [women, men]; props: things to lean or sit on that make sense there; view/solo/couple: how well each kind of photo usually works
 const SCENES = {
-  sunset: { name: 'Sunset', view: .62, solo: .5, couple: .72, props: ['rail'], f: ['w3-hat', 'w3-hairback', 'w3-hairup', 'w-view', 'w3-profile', 'w-twirl'], m: ['m3-backpockets', 'm-view', 'm3-facesun', 'f-summit'], c: ['c3-noses', 'c3-behind', 'c3-armround', 'c-view', 'c3-spinlift', 'c3-tiptoe'], ideas: ['i-sunthird', 'i-tiny', 'i-glitter'] },
-  sea: { name: 'Sea', view: .66, solo: .55, couple: .6, props: ['rail'], f: ['w3-hat', 'w3-hairup', 'w3-pass', 'w-skirt', 'w-view'], m: ['m3-backpockets', 'm3-pass', 'm3-facesun', 'm-view'], c: ['c3-behind', 'c3-stroll', 'c3-runaway', 'c3-seaside', 'c-follow', 'c3-lead'], ideas: ['i-glitter', 'i-tiny', 'i-layers'] },
+  sunset: { name: 'Sunset', view: .62, solo: .5, couple: .72, props: [], f: ['w3-hat', 'w3-hairback', 'w3-hairup', 'w-view', 'w3-profile', 'w-twirl'], m: ['m3-backpockets', 'm-view', 'm3-facesun', 'f-summit'], c: ['c3-noses', 'c3-behind', 'c3-armround', 'c-view', 'c3-spinlift', 'c3-tiptoe'], ideas: ['i-sunthird', 'i-tiny', 'i-glitter'] },
+  sea: { name: 'Sea', view: .66, solo: .55, couple: .6, props: [], f: ['w3-hat', 'w3-hairup', 'w3-pass', 'w-skirt', 'w-view'], m: ['m3-backpockets', 'm3-pass', 'm3-facesun', 'm-view'], c: ['c3-behind', 'c3-stroll', 'c3-runaway', 'c3-seaside', 'c-follow', 'c3-lead'], ideas: ['i-glitter', 'i-tiny', 'i-layers'] },
   hills: { name: 'Mountains', view: .8, solo: .62, couple: .52, props: ['rail'], f: ['w3-hat', 'w3-rockview', 'w3-cheer', 'w-view', 'w3-over', 'w3-railback'], m: ['f-summit', 'm3-backpockets', 'm3-kick', 'm-view'], c: ['c3-behind', 'c3-armround', 'c-view', 'c3-lead'], ideas: ['i-tiny', 'i-layerhills', 'i-layers'] },
-  water: { name: 'Reflections', view: .82, solo: .48, couple: .56, props: ['rail'], f: ['w3-lakeview', 'w-view', 'w3-hat', 'w3-profile'], m: ['m-view', 'm3-backpockets'], c: ['c3-behind', 'c-view', 'c3-noses'], ideas: ['i-mirror', 'i-layers', 'i-glitter'] },
+  water: { name: 'Reflections', view: .82, solo: .48, couple: .56, props: [], f: ['w3-lakeview', 'w-view', 'w3-hat', 'w3-profile'], m: ['m-view', 'm3-backpockets'], c: ['c3-behind', 'c-view', 'c3-noses'], ideas: ['i-mirror', 'i-layers', 'i-glitter'] },
   forest: { name: 'Forest', view: .58, solo: .62, couple: .6, props: [], f: ['w3-over', 'w3-pass', 'w-walk', 'w-twirl'], m: ['m3-away', 'm3-aside', 'm-pocket'], c: ['c3-stroll', 'c3-lead', 'c3-temple', 'c-follow'], ideas: ['i-path', 'i-up', 'i-layers'] },
   stairs: { name: 'Stairs', view: .3, solo: .74, couple: .7, props: ['ledge', 'rail'], f: ['w-stepside', 'w3-stairup', 'w3-stairsit', 'w3-over'], m: ['m-stepwrist', 'm-stepdown', 'm-stepup'], c: ['c-stairdown', 'c-steplean', 'c3-lead'], ideas: ['i-stairs', 'i-path'] },
   door: { name: 'Doorway', view: .42, solo: .78, couple: .58, props: ['wall'], f: ['w-doorarm', 'w3-doorhand', 'w-doorpush', 'w3-over'], m: ['m-doorlean', 'm-doorhold', 'm3-aside'], c: ['c-door', 'c3-noses', 'c3-temple'], ideas: ['i-door', 'i-frame'] },
