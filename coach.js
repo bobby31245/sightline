@@ -55,27 +55,36 @@ function personLimbs(lm, aspect) {
   for (const k in LM) { const [a, b, c] = LM[k].map(i => lm[i]); o[k] = [[(b.x - a.x) * aspect, b.y - a.y, Math.min(a.visibility ?? 1, b.visibility ?? 1)], [(c.x - b.x) * aspect, c.y - b.y, Math.min(b.visibility ?? 1, c.visibility ?? 1)]]; }
   return o;
 }
-/** 0..1 and the limb that is furthest off. Compares directions, so size and place don't matter. */
-function matchOne(fig, per) {
-  let s = 0, w = 0, worst = null;
+/**
+ * 0..1 and the limb that is furthest off. Compares directions, so size and place don't matter. One arm in the wrong place should
+ * show, so the worst limb counts extra.
+ */
+const TUNE = { k: 0.5, worst: 0.35 };
+function matchOne(fig, per, T = TUNE) {
+  let s = 0, w = 0, worst = null, low = 1;
   const len = o => ['al', 'ar', 'll', 'lr'].reduce((t, k) => t + Math.hypot(...o[k][0].slice(0, 2)) + Math.hypot(...o[k][1].slice(0, 2)), 0) / 8 + 1e-6, lf = len(fig), lp = len(per);
+  const like = (a, b, k) => Math.exp(-Math.pow(Math.hypot(a[0] / lf - b[0] / lp, a[1] / lf - b[1] / lp) / k, 2)); // difference as a share of a limb's length
   for (const k in LM) {
     let e = 0, ew = 0;
     for (const j of [0, 1]) {
       const a = fig[k][j], b = per[k][j]; if (b[2] < 0.4) continue;
-      const d = Math.hypot(a[0] / lf - b[0] / lp, a[1] / lf - b[1] / lp); // difference as a share of a limb's length
-      const q = Math.exp(-Math.pow(d / 0.75, 2)), wt = k[0] === 'a' ? 1.2 : 1;
-      s += q * wt; w += wt; e += (1 - q); ew++;
+      const q = like(a, b, T.k), wt = k[0] === 'a' ? 1.2 : 1;
+      s += q * wt; w += wt; e += 1 - q; ew++;
     }
-    if (ew && (!worst || e / ew > worst.e)) worst = { k, e: e / ew, up: fig[k][1][1] + fig[k][0][1] < (per[k][1][1] + per[k][0][1]) / lp * lf };
+    if (!ew) continue;
+    low = Math.min(low, 1 - e / ew);
+    if (!worst || e / ew > worst.e) worst = { k, e: e / ew, up: fig[k][1][1] / lf + fig[k][0][1] / lf < per[k][1][1] / lp + per[k][0][1] / lp };
   }
-  return { score: w > 4 ? s / w : 0, worst };
+  if (w <= 4) return { score: 0, worst };
+  return { score: (1 - T.worst) * s / w + T.worst * low, worst };
 }
+const GOOD = 0.78; // see tools and HANDOFF: about 9 in 10 right copies score at least this
 function match(figs, people, aspect) {
   if (!figs.length || people.length < figs.length) return null;
   const ps = people.map(l => personLimbs(l, aspect)).sort((a, b) => a.x - b.x).slice(0, figs.length), r = figs.map((f, i) => matchOne(f, ps[i]));
   const lo = r.reduce((a, b) => a.score < b.score ? a : b), score = r.reduce((t, x) => t + x.score, 0) / r.length;
-  return { score, hint: score > 0.82 || !lo.worst ? 'Great, hold it' : `${lo.worst.up ? 'Raise' : 'Lower'} the ${NAMES[lo.worst.k]}` };
+  const w = lo.worst;
+  return { score, hint: score >= GOOD || !w ? 'Great, hold it' : `${w.up ? 'Raise' : 'Lower'} the ${NAMES[w.k]}` };
 }
 /**
  * Advice on where to hold the phone. pitch: degrees the camera looks up (+) or down (-), null without a sensor.
@@ -145,5 +154,5 @@ function poseFrom(found, aspect, sex, id, name) {
   const seated = r.some(o => o.knee > 58);
   return { id, name, tags: ['mine', figs.length === 2 ? 'couples' : figs.length > 2 ? 'friends' : figs[0].g === 'm' ? 'men' : 'women'].concat(seated ? ['sitting'] : []), figs, whole: r.every(o => o.whole), seated };
 }
-window.SightlineCoach = { poseFrom, figureFrom, angleAdvice, query, links, SCENES, sceneOf, posesFor, advise, match, matchOne, personLimbs };
+window.SightlineCoach = { poseFrom, figureFrom, angleAdvice, query, links, SCENES, sceneOf, posesFor, advise, match, matchOne, TUNE, GOOD, personLimbs };
 })();

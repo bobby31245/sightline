@@ -1066,7 +1066,7 @@ function drawMatch() {
   vf.classList.toggle('posing', !!S.pose);
   const el = $('#match'), m = S.match; setShown(el, !!(m && S.pose)); if (!m || !S.pose) return;
   const p = Math.round(m.score * 100);
-  el.style.setProperty('--p', p); el.classList.toggle('ok', p >= 82);
+  el.style.setProperty('--p', p); el.classList.toggle('ok', m.score >= Coach.GOOD);
   el.querySelector('b').textContent = p + '%'; el.querySelector('span').textContent = m.hint;
 }
 $('#advice').addEventListener('pointerdown', e => e.stopPropagation());
