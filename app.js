@@ -997,7 +997,7 @@ requestAnimationFrame(loop);
 const Coach = window.SightlineCoach, AI = window.SightlineScene;
 const aiCv = mkCanvas(240, 320);
 S.scene = null; S.people = 0; S.match = null;
-let aiProb = null, aiLast = 0, poseLast = 0, sceneWas = '', sceneHits = 0;
+let aiProb = null, aiLast = 0, poseLast = 0, sceneHits = 0;
 function loadAI() { // after the camera runs, so the viewfinder never waits for it
   if (loadAI.on || !AI) return; loadAI.on = true;
   setTimeout(() => AI.loadScene().then(() => AI.loadPose()).catch(e => { console.warn('AI unavailable', e); }), 900);
@@ -1029,9 +1029,10 @@ function aiStep(now) {
       const r = AI.classify(AI.embed(aiFrame())); if (!r.length) return;
       const o = Object.fromEntries(r.map(q => [q.id, q.p]));
       aiProb = aiProb ? Object.fromEntries(Object.keys(o).map(k => [k, lerp(aiProb[k], o[k], 0.55)])) : o;
-      const sc = Coach.sceneOf(Object.entries(aiProb).map(([id, p]) => ({ id, p })).sort((a, b) => b.p - a.p)), id = sc ? sc.id : '';
-      sceneHits = id === sceneWas ? sceneHits + 1 : 0; sceneWas = id; // the same answer twice before it shows
-      if (sceneHits >= 1 && id !== (S.scene ? S.scene.id : '')) { S.scene = sc; S.live.cands = S.live.cands.filter(c => c.kind === 'shot' || c.kind === 'detail'); }
+      const sc = Coach.sceneOf(Object.entries(aiProb).map(([id, p]) => ({ id, p })).sort((a, b) => b.p - a.p)), id = sc ? sc.key : '';
+      // two looks in a row that disagree with what is shown (or that agree there is something), then it changes
+      sceneHits = id === (S.scene ? S.scene.key : '') ? 0 : sceneHits + 1;
+      if (sceneHits >= 2) { S.scene = sc; sceneHits = 0; S.live.cands = S.live.cands.filter(c => c.kind === 'shot' || c.kind === 'detail'); }
     } catch (e) { aiLast = now + 5000; }
     drawAdvice(); drawAngle();
   }
@@ -1133,7 +1134,7 @@ function liveAnalyze() {
 }
 function spotPoseId(kind) {
   const last = store.get('pose', null), p = last && POSES.find(p => p.id === last);
-  if (S.scene) return Coach.posesFor(S.scene.id, kind, p && p.figs.length === 1 ? p.figs[0].g : 'f')[0];
+  if (S.scene) return Coach.posesFor(S.scene, kind, p && p.figs.length === 1 ? p.figs[0].g : 'f')[0];
   if (p && (kind === 'solo' ? p.figs.length === 1 : p.figs.length === 2)) return p.id;
   return SPOT_POSE[kind];
 }
@@ -1381,7 +1382,7 @@ function ideasForSpot(ctx) {
   let list = POSES.filter(p => p.figs.length === n && (ctx.prop ? p.fit === ctx.prop : !p.fit && !p.tags.includes('selfie')));
   if (g && n === 1) list = list.filter(p => p.figs[0].g === g).concat(list.filter(p => p.figs[0].g !== g));
   if (S.scene && !ctx.prop) { // poses that suit this kind of place come first
-    const fit = Coach.posesFor(S.scene.id, n === 2 ? 'couple' : 'solo', g || 'f').map(id => POSES.find(p => p.id === id)).filter(p => p && p.figs.length === n);
+    const fit = Coach.posesFor(S.scene, n === 2 ? 'couple' : 'solo', g || 'f').map(id => POSES.find(p => p.id === id)).filter(p => p && p.figs.length === n);
     list = fit.concat(list.filter(p => !fit.includes(p)));
   }
   return list.slice(0, 14);

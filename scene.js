@@ -31,13 +31,24 @@ function classify(f, M = window.SIGHTLINE_SCENE_MODEL) {
   const m = Math.max(...z), e = z.map(v => Math.exp(v - m)), t = e.reduce((a, b) => a + b);
   return M.classes.map((id, i) => ({ id, p: e[i] / t })).sort((a, b) => b.p - a.p);
 }
-/** Everyone clearly in view: [landmarks, …]. Two people hugging can come back as one. */
-const people = src => poser ? poser.detect(src).landmarks.filter(l => [11, 12, 23, 24].every(i => (l[i].visibility ?? 1) > 0.5)) : null;
+const near = (a, b, k) => { const t = Math.hypot((a[11].x + a[12].x - a[23].x - a[24].x) / 2, (a[11].y + a[12].y - a[23].y - a[24].y) / 2) || 0.1; return [0, 11, 12, 23, 24].reduce((s, i) => s + Math.hypot(a[i].x - b[i].x, a[i].y - b[i].y), 0) / 5 < t * k; };
+const sure = l => [11, 12, 23, 24].every(i => (l[i].visibility ?? 1) > 0.5);
+/** Everyone clearly in view: [landmarks, …]. If only one is found, look again at the left and right part: people who touch are easily taken for one. */
+const part = document.createElement('canvas');
+function people(src) {
+  if (!poser) return null;
+  const W = src.width, H = src.height, out = poser.detect(src).landmarks.filter(sure);
+  if (out.length !== 1) return out;
+  for (const f of [0, 0.4]) {
+    part.width = Math.round(W * 0.6); part.height = H; part.getContext('2d').drawImage(src, W * f, 0, W * 0.6, H, 0, 0, part.width, H);
+    for (const l of poser.detect(part).landmarks.filter(sure)) { const q = l.map(o => ({ ...o, x: f + o.x * 0.6 })); if (!out.some(o => near(o, q, 0.45))) out.push(q); }
+  }
+  return out;
+}
 /**
  * Everyone in a still photo: [{ lm, wl }, …], biggest first. Takes its time: looks at the whole picture and at overlapping
  * parts of it, because people who touch are easily taken for one.
  */
-const near = (a, b, k) => { const t = Math.hypot((a[11].x + a[12].x - a[23].x - a[24].x) / 2, (a[11].y + a[12].y - a[23].y - a[24].y) / 2) || 0.1; return [0, 11, 12, 23, 24].reduce((s, i) => s + Math.hypot(a[i].x - b[i].x, a[i].y - b[i].y), 0) / 5 < t * k; };
 function photoPeople(img, max = 3) {
   if (!poser) return null;
   const W = img.naturalWidth || img.width, H = img.naturalHeight || img.height, out = [], c = document.createElement('canvas');
@@ -45,7 +56,7 @@ function photoPeople(img, max = 3) {
     const k = 640 / Math.max(w, h); c.width = Math.round(w * k); c.height = Math.round(h * k); c.getContext('2d').drawImage(img, x, y, w, h, 0, 0, c.width, c.height);
     const r = poser.detect(c);
     r.landmarks.forEach((l, i) => {
-      if (![11, 12, 23, 24].every(j => (l[j].visibility ?? 1) > 0.5)) return;
+      if (!sure(l)) return;
       const lm = l.map(o => ({ x: (x + o.x * w) / W, y: (y + o.y * h) / H, z: o.z, visibility: o.visibility }));
       if (!out.some(o => near(o.lm, lm, 0.45))) out.push({ lm, wl: r.worldLandmarks[i] });
     });

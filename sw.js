@@ -1,5 +1,5 @@
 // Offline support: serve the app from cache, refresh it in the background.
-const VERSION = 'sightline-v8';
+const VERSION = 'sightline-v9';
 const AI = 'sightline-ai-1'; // the vision runtime and models (19 MB): cached when first used, kept across releases
 const FILES = ['./', './index.html', './style.css', './app.js', './poses.js', './poses-photo.js', './ideas.js', './scene.js', './scene-model.js', './coach.js', './manifest.webmanifest',
   './icons/icon-180.png', './icons/icon-192.png', './icons/icon-512.png'];

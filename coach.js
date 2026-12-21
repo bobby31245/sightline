@@ -16,10 +16,25 @@ const SCENES = {
   wall: { name: 'Plain wall', view: .15, solo: .82, couple: .6, props: ['wall', 'ledge'], f: ['w-flatwall', 'w3-profile', 'w-hip'], m: ['m-flatwall', 'm3-armhead', 'm3-handsback'], c: ['c3-backs', 'c3-temple', 'c-backtoback'], ideas: ['i-shadow'] },
   room: { name: 'Indoors', view: .36, solo: .64, couple: .56, props: ['ledge', 'wall'], f: ['w3-kneehug', 'w-chin', 'w-sidesit'], m: ['m3-chair', 'm3-cap', 'm-armsout', 'm-elbows'], c: ['c-leanin', 'c3-temple', 'c-picnic'], ideas: ['i-frame', 'i-layers'] }
 };
-/** The scene we are sure enough about, or null. probs: [{ id, p }, …] best first. */
-const sceneOf = probs => probs && probs[0] && probs[0].p >= 0.42 && SCENES[probs[0].id] ? { id: probs[0].id, p: probs[0].p, ...SCENES[probs[0].id] } : null;
-/** Suitable poses for a scene, best first. */
-const posesFor = (id, kind, g = 'f') => { const s = SCENES[id]; if (!s) return []; return kind === 'couple' ? s.c : g === 'm' ? s.m.concat(s.f) : s.f.concat(s.m); };
+/**
+ * The scene we are sure enough about, or null. probs: [{ id, p }, …] best first.
+ * Places overlap (a sunset over the sea), so a strong second one counts too: `also`, and both in the name.
+ */
+function sceneOf(probs) {
+  const [a, b] = probs || []; if (!a || !SCENES[a.id]) return null;
+  const two = b && SCENES[b.id] && b.p >= 0.22 && b.p > a.p * 0.4;
+  if (a.p < 0.42 && !(two && a.p + b.p >= 0.62)) return null;
+  const s = SCENES[a.id]; if (!two) return { id: a.id, key: a.id, p: a.p, ...s };
+  const t = SCENES[b.id], k = a.p / (a.p + b.p), mix = q => s[q] * k + t[q] * (1 - k);
+  return { ...s, id: a.id, also: b.id, key: [a.id, b.id].sort().join('+'), p: a.p + b.p, name: `${s.name} · ${t.name}`, view: mix('view'), solo: mix('solo'), couple: mix('couple'), props: [...new Set(s.props.concat(t.props))], ideas: weave(s.ideas, t.ideas) };
+}
+const weave = (a, b) => [...new Set(a.flatMap((v, i) => [v, b[i]]).concat(b).filter(Boolean))];
+/** Suitable poses for a scene (from sceneOf, or an id), best first; for two places at once, taken in turn from both. */
+function posesFor(scene, kind, g = 'f') {
+  const one = id => { const s = SCENES[id]; return !s ? [] : kind === 'couple' ? s.c : g === 'm' ? s.m.concat(s.f) : s.f.concat(s.m); };
+  if (typeof scene === 'string') return one(scene);
+  return scene.also ? weave(one(scene.id), one(scene.also)) : one(scene.id);
+}
 /**
  * View, solo or couple? People in view decide first; otherwise the kind of place, weighed by how strong
  * the best crop is and how clean the best standing spots are (all 0..1).
